@@ -171,6 +171,34 @@ export async function getCommitFiles(ctx: CommitExecContext, hash: string): Prom
   return changes;
 }
 
+export async function getCommitBranches(ctx: CommitExecContext, hash: string): Promise<string[]> {
+  try {
+    const output = await ctx.exec(['branch', '-a', '--contains', hash]);
+    const result: string[] = [];
+    const seen = new Set<string>();
+    for (const rawLine of output.split('\n')) {
+      let line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith('* ') || line.startsWith('+ ')) {
+        line = line.slice(2).trim();
+      }
+      if (line.includes(' -> ') || line.startsWith('(HEAD detached')) {
+        continue;
+      }
+      if (line.startsWith('remotes/')) {
+        line = line.slice('remotes/'.length);
+      }
+      if (line && !seen.has(line)) {
+        seen.add(line);
+        result.push(line);
+      }
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
 export async function getAuthorRecentCommitMessages(ctx: CommitExecContext, count = 10): Promise<string[]> {
   try {
     let author = '';

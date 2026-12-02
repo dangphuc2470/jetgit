@@ -395,7 +395,10 @@ html, body {
   position: relative;
   width: 300px;
   min-width: 180px;
-  overflow-y: auto;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   flex-shrink: 0;
   box-sizing: border-box;
 }

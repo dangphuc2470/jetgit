@@ -843,9 +843,16 @@
             styleEl.id = "dynamic-syntax-tokens";
             document.head.appendChild(styleEl);
           }
+          const mapped: Record<string, string> = {
+            ...tokens,
+            const: tokens.const ?? tokens.constVal,
+            var: tokens.var ?? tokens.varVal,
+          };
           let css = ":root {\n";
-          for (const [k, v] of Object.entries(tokens)) {
-            css += `  --syn-${k}: ${v};\n`;
+          for (const [k, v] of Object.entries(mapped)) {
+            if (v) {
+              css += `  --syn-${k}: ${v};\n`;
+            }
           }
           css += "}\n";
           styleEl.textContent = css;

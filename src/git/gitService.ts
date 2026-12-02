@@ -221,6 +221,10 @@ export class GitService {
     return commitOps.getCommitFiles(this.asCommitContext(), hash);
   }
 
+  async getCommitBranches(hash: string): Promise<string[]> {
+    return commitOps.getCommitBranches(this.asCommitContext(), hash);
+  }
+
   async getAuthorRecentCommitMessages(count = 10): Promise<string[]> {
     return commitOps.getAuthorRecentCommitMessages(this.asCommitContext(), count);
   }

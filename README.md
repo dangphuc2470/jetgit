@@ -5,6 +5,14 @@
     IntelliJ &amp; JetBrains style Git client for VS Code, Cursor, Windsurf, and Antigravity.<br />
     Powered by <strong>Svelte 5</strong> and the <strong>LinearBek DAG graph engine</strong>.
   </p>
+  <p>
+    <a href="https://marketplace.visualstudio.com/items?itemName=phucdnh.jetgit-scm">
+      <img src="https://img.shields.io/badge/VS_Code-Marketplace-007ACC?style=for-the-badge" alt="VS Code Marketplace" />
+    </a>
+    <a href="https://open-vsx.org/extension/phucdnh/jetgit-scm">
+      <img src="https://img.shields.io/open-vsx/v/phucdnh/jetgit-scm?style=for-the-badge&logo=eclipseide&label=Open%20VSX&color=a60ee5" alt="Open VSX" />
+    </a>
+  </p>
 </div>
 
 ![JetGit Workspace Overview](resources/screenshots/All_features.png)

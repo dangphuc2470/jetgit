@@ -237,7 +237,7 @@ export interface GraphFilterOptions {
 export type ExtensionToGraphMessage =
   | { type: 'init'; payload: any }
   | { type: 'commits'; payload: any }
-  | { type: 'commitFiles'; payload: { hash: string; files: any[] } }
+  | { type: 'commitFiles'; payload: { hash: string; files: any[]; branches?: string[] } }
   | { type: 'reachedEnd' }
   | { type: 'updateBranchAndUser'; payload: any }
   | { type: 'closeAllMenus' }

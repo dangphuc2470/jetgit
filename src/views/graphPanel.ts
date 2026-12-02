@@ -374,8 +374,11 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
       case 'selectCommit': {
         const hash = msg.payload as string;
         try {
-          const files = await this.gitService.getCommitFiles(hash);
-          this.view?.webview.postMessage({ type: 'commitFiles', payload: { hash, files } });
+          const [files, branches] = await Promise.all([
+            this.gitService.getCommitFiles(hash),
+            this.gitService.getCommitBranches(hash),
+          ]);
+          this.view?.webview.postMessage({ type: 'commitFiles', payload: { hash, files, branches } });
         } catch (err: any) {
           vscode.window.showErrorMessage(`Failed to get commit files: ${err.message}`);
         }

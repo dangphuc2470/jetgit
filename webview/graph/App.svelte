@@ -105,6 +105,7 @@
   let graphWidth = $state(1);
   let selectedHash = $state<string | null>(null);
   let selectedFiles = $state<any[]>([]);
+  let selectedBranches = $state<string[]>([]);
   let loading = $state(true);
   let scrollToIndex = $state(-1);
   let branchData = $state<any>({ branches: [], tags: [], currentBranch: "" });
@@ -143,6 +144,7 @@
   function onSelectCommit(hash: string) {
     selectedHash = hash;
     selectedFiles = [];
+    selectedBranches = [];
     postMessage("selectCommit", hash);
   }
 
@@ -199,6 +201,7 @@
           commits = [];
           selectedHash = null;
           selectedFiles = [];
+          selectedBranches = [];
           activeBranch = "";
           branchData = { branches: [], tags: [], currentBranch: "" };
           noGitData = msg.payload;
@@ -381,6 +384,7 @@
           const p = msg.payload;
           if (p.hash === selectedHash) {
             selectedFiles = p.files;
+            selectedBranches = p.branches || [];
           }
           break;
         }
@@ -388,6 +392,7 @@
           const hash2 = msg.payload;
           selectedHash = hash2;
           selectedFiles = [];
+          selectedBranches = [];
           postMessage("selectCommit", hash2);
           const idx = commits.findIndex((c) => c.hash === hash2 || c.hash.startsWith(hash2) || hash2.startsWith(c.abbreviatedHash));
           if (idx >= 0) {
@@ -651,6 +656,7 @@
         <CommitDetail
           commit={selectedCommit}
           files={selectedFiles}
+          branches={selectedBranches}
         />
       </div>
     {/if}

@@ -81,7 +81,7 @@
     Remote: false,
     Tags: true
   });
-  let favoriteSet = $state<Set<string>>(new Set(["develop", "main", "master"]));
+  let favoriteSet = $state<Set<string>>(new Set());
 
   // Strip toolbar overflow & menu state
   interface StripAction {
@@ -142,21 +142,30 @@
     }
   }
 
-  // Favorites persistence
-  function loadFavorites() {
+  // Favorites persistence (per repository, like IntelliJ)
+  function getDefaultFavorites(): Set<string> {
+    const locals: string[] = Array.isArray(branchData?.local) ? branchData.local : [];
+    const defaults = ["main", "master"].filter((b) => locals.includes(b));
+    if (defaults.length > 0) {
+      return new Set([defaults[0]]);
+    }
+    return new Set(["main", "master"]);
+  }
+
+  function loadFavorites(repoKey: string) {
     try {
-      const raw = localStorage.getItem("jetgit_fav_branches");
+      const raw = localStorage.getItem("jetgit_fav_branches_" + repoKey);
       if (raw) {
         favoriteSet = new Set(JSON.parse(raw));
         return;
       }
     } catch {}
-    favoriteSet = new Set(["develop", "main", "master"]);
+    favoriteSet = getDefaultFavorites();
   }
 
-  function saveFavorites(set: Set<string>) {
+  function saveFavorites(repoKey: string, set: Set<string>) {
     try {
-      localStorage.setItem("jetgit_fav_branches", JSON.stringify(Array.from(set)));
+      localStorage.setItem("jetgit_fav_branches_" + repoKey, JSON.stringify(Array.from(set)));
     } catch {}
   }
 
@@ -173,7 +182,7 @@
       next.add(name);
     }
     favoriteSet = next;
-    saveFavorites(next);
+    saveFavorites(currentRepoKey, next);
   }
 
   // Folder collapse state persistence
@@ -197,6 +206,7 @@
   $effect(() => {
     if (currentRepoKey) {
       loadFolderStates(currentRepoKey);
+      loadFavorites(currentRepoKey);
     }
   });
 
@@ -207,7 +217,7 @@
   });
 
   onMount(() => {
-    loadFavorites();
+    loadFavorites(currentRepoKey);
     if (!selectedTreeBranch) {
       selectedTreeBranch = activeBranch || "HEAD";
     }

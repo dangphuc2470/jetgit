@@ -25,9 +25,9 @@ import {
 let log: vscode.OutputChannel;
 
 export function activate(context: vscode.ExtensionContext): void {
-  log = vscode.window.createOutputChannel('IntelliJ Git');
+  log = vscode.window.createOutputChannel('JetGit');
   context.subscriptions.push(log);
-  log.appendLine('IntelliJ Git extension activating...');
+  log.appendLine('JetGit extension activating...');
 
   const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
   if (!workspaceFolder) {
@@ -487,7 +487,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  log.appendLine('IntelliJ Git extension activated.');
+  log.appendLine('JetGit extension activated.');
 }
 
 export function deactivate(): void {

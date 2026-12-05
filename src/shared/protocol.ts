@@ -278,7 +278,7 @@ export type GraphToExtensionMessage =
   | { type: 'ready' }
   | { type: 'refresh' }
   | { type: 'refreshBranches' }
-  | { type: 'selectCommit'; payload: string }
+  | { type: 'selectCommit'; payload: string | string[] | { hashes: string[]; loadAll?: boolean } }
   | { type: 'openDiff'; payload: { hash: string; file: any; files?: string[] } }
   | { type: 'openReviewInCenter'; payload: string | { filePath: string } }
   | { type: 'loadMore' }

@@ -14,10 +14,12 @@
   interface Props {
     commits: any[];
     selectedHash: string | null;
+    selectedHashes?: string[];
     graphWidth: number;
     scrollToIndex: number;
     viewOptions?: ViewOptions;
-    onSelectCommit: (hash: string) => void;
+    onSelectCommit: (hash: string, event?: MouseEvent) => void;
+    onSetSelection?: (hashes: string[], primaryHash: string | null, anchorHash?: string | null, fetchDetail?: boolean) => void;
     onRebaseFromHere: (hash: string) => void;
     onLoadMore: () => void;
   }
@@ -25,6 +27,7 @@
   let {
     commits = [],
     selectedHash = null,
+    selectedHashes = [],
     graphWidth = 1,
     scrollToIndex = -1,
     viewOptions = {
@@ -43,9 +46,155 @@
       hlNotCherryPicked: false
     },
     onSelectCommit,
+    onSetSelection,
     onRebaseFromHere,
     onLoadMore
   }: Props = $props();
+
+  let scrollContentEl = $state<HTMLDivElement>();
+  let marqueeBox = $state<{ left: number; top: number; width: number; height: number } | null>(null);
+  let suppressNextRowClick = false;
+
+  function onScrollContentMouseDown(e: MouseEvent) {
+    if (e.button !== 0 || !scrollContentEl || !containerEl) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('.graph-body-resizer, .col-resizer')) return;
+
+    const rect = scrollContentEl.getBoundingClientRect();
+    const startX = Math.max(0, e.clientX - rect.left);
+    const startY = Math.max(0, e.clientY - rect.top);
+    const downClientX = e.clientX;
+    const downClientY = e.clientY;
+    const isToggle = e.ctrlKey || e.metaKey;
+    const baseSelection = isToggle
+      ? (selectedHashes.length > 0 ? [...selectedHashes] : (selectedHash ? [selectedHash] : []))
+      : [];
+
+    let dragging = false;
+    let lastClientX = e.clientX;
+    let lastClientY = e.clientY;
+    let autoScrollRaf = 0;
+    let lastHashes: string[] = [];
+    let lastFocusHash: string | null = null;
+    let lastAnchorHash: string | null = null;
+
+    function updateMarquee(clientX: number, clientY: number) {
+      if (!scrollContentEl || commits.length === 0) return;
+      const curRect = scrollContentEl.getBoundingClientRect();
+      const maxY = commits.length * ROW_HEIGHT;
+      const curX = Math.max(0, Math.min(curRect.width, clientX - curRect.left));
+      const curY = Math.max(0, Math.min(maxY, clientY - curRect.top));
+
+      const left = Math.min(startX, curX);
+      const top = Math.min(startY, curY);
+      const width = Math.abs(curX - startX);
+      const height = Math.abs(curY - startY);
+      marqueeBox = { left, top, width, height };
+
+      const firstIdx = Math.max(0, Math.floor(top / ROW_HEIGHT));
+      const lastIdx = Math.min(commits.length - 1, Math.floor(Math.max(top, top + height - 1) / ROW_HEIGHT));
+      if (lastIdx >= firstIdx) {
+        const rangeHashes = commits.slice(firstIdx, lastIdx + 1).map((c: any) => c.hash);
+        if (isToggle && baseSelection.length > 0) {
+          const merged = new Set(baseSelection);
+          for (const h of rangeHashes) merged.add(h);
+          lastHashes = commits.filter((c: any) => merged.has(c.hash)).map((c: any) => c.hash);
+        } else {
+          lastHashes = rangeHashes;
+        }
+        const draggingDown = curY >= startY;
+        lastAnchorHash = commits[draggingDown ? firstIdx : lastIdx]?.hash || null;
+        lastFocusHash = commits[draggingDown ? lastIdx : firstIdx]?.hash || null;
+        onSetSelection?.(lastHashes, lastFocusHash, lastAnchorHash, false);
+      }
+    }
+
+    function stepAutoScroll() {
+      if (!dragging || !containerEl) {
+        autoScrollRaf = 0;
+        return;
+      }
+      const cRect = containerEl.getBoundingClientRect();
+      const topEdge = cRect.top + 28;
+      const bottomEdge = cRect.bottom - 18;
+      let delta = 0;
+      if (lastClientY > bottomEdge) {
+        delta = Math.min(24, Math.ceil((lastClientY - bottomEdge) / 4) + 4);
+      } else if (lastClientY < topEdge) {
+        delta = -Math.min(24, Math.ceil((topEdge - lastClientY) / 4) + 4);
+      }
+      if (delta !== 0) {
+        const prevTop = containerEl.scrollTop;
+        containerEl.scrollTop += delta;
+        if (containerEl.scrollTop !== prevTop) {
+          updateMarquee(lastClientX, lastClientY);
+        }
+        autoScrollRaf = requestAnimationFrame(stepAutoScroll);
+      } else {
+        autoScrollRaf = 0;
+      }
+    }
+
+    function onMouseMove(ev: MouseEvent) {
+      lastClientX = ev.clientX;
+      lastClientY = ev.clientY;
+      if (!dragging) {
+        if (Math.abs(ev.clientX - downClientX) > 4 || Math.abs(ev.clientY - downClientY) > 4) {
+          dragging = true;
+          suppressNextRowClick = true;
+          window.getSelection()?.removeAllRanges();
+          document.body.style.userSelect = 'none';
+        } else {
+          return;
+        }
+      }
+      updateMarquee(ev.clientX, ev.clientY);
+      if (!autoScrollRaf) {
+        autoScrollRaf = requestAnimationFrame(stepAutoScroll);
+      }
+    }
+
+    function onMouseUp() {
+      if (autoScrollRaf) {
+        cancelAnimationFrame(autoScrollRaf);
+        autoScrollRaf = 0;
+      }
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      document.body.style.userSelect = '';
+      if (dragging) {
+        marqueeBox = null;
+        if (lastHashes.length > 0) {
+          onSetSelection?.(lastHashes, lastFocusHash, lastAnchorHash, true);
+        }
+        setTimeout(() => {
+          suppressNextRowClick = false;
+        }, 0);
+      }
+    }
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }
+
+  function getHashesToCopy(fallbackHash?: string): string[] {
+    if (selectedHashes.length > 0 && (!fallbackHash || selectedHashes.includes(fallbackHash))) {
+      const selectedSet = new Set(selectedHashes);
+      const ordered = commits.filter((c: any) => selectedSet.has(c.hash)).map((c: any) => c.hash);
+      return ordered.length > 0 ? ordered : selectedHashes;
+    }
+    return fallbackHash ? [fallbackHash] : [];
+  }
+
+  function copyRevisions(hashes: string[]) {
+    if (hashes.length === 0) return;
+    navigator.clipboard.writeText(hashes.join(', '));
+    if (hashes.length === 1) {
+      showToast('Copied ' + hashes[0].slice(0, 8) + ' to clipboard');
+    } else {
+      showToast('Copied ' + hashes.length + ' revisions to clipboard');
+    }
+  }
 
   const DEFAULT_COL_WIDTHS = {
     author: 100,
@@ -516,9 +665,47 @@
       menu.appendChild(d);
     }
 
+    const isMulti = selectedHashes.length > 1 && selectedHashes.includes(commit.hash);
+    if (isMulti) {
+      const selectedSet = new Set(selectedHashes);
+      const selectedCommitObjs = commitList.filter((c: any) => selectedSet.has(c.hash));
+      const multiHashes = selectedCommitObjs.length > 0
+        ? selectedCommitObjs.map((c: any) => c.hash)
+        : selectedHashes;
+      const count = multiHashes.length;
+
+      addItem(`Copy Revision Numbers (${count})`, '⌥⇧⌘C', ICON_COPY, () => {
+        copyRevisions(multiHashes);
+      });
+
+      addItem(`Copy Short Hashes (${count})`, '', ICON_COPY, () => {
+        navigator.clipboard.writeText(multiHashes.map((h: string) => h.slice(0, 8)).join(', '));
+        showToast(`Copied ${count} short hashes to clipboard`);
+      });
+
+      addItem(`Copy Commit Messages (${count})`, '', ICON_COPY, () => {
+        const msgs = selectedCommitObjs.map((c: any) => c.subject || '').filter(Boolean);
+        navigator.clipboard.writeText(msgs.join('\n'));
+        showToast(`Copied ${msgs.length} commit messages to clipboard`);
+      });
+
+      addDivider();
+
+      addItem('Clear Selection', 'Esc', '', () => {
+        onSetSelection?.([], null, null, false);
+      });
+
+      document.body.appendChild(menu);
+      positionContextMenu(menu, e.clientX, e.clientY);
+      return;
+    }
+
+    if (selectedHashes.length > 1 && !selectedHashes.includes(commit.hash)) {
+      onSelectCommit(commit.hash);
+    }
+
     addItem('Copy Revision Number', '⌥⇧⌘C', ICON_COPY, () => {
-      navigator.clipboard.writeText(commit.hash);
-      showToast('Copied ' + commit.hash.slice(0, 8) + ' to clipboard');
+      copyRevisions(getHashesToCopy(commit.hash));
     });
 
     addItem('Create Patch...', '', ICON_PLUS, () => {
@@ -841,7 +1028,7 @@
   }
 
   function onContextMenu(e: MouseEvent, commit: any) {
-    if (commit && commit.hash) {
+    if (commit && commit.hash && !(selectedHashes.length > 1 && selectedHashes.includes(commit.hash))) {
       onSelectCommit(commit.hash);
     }
     showCommitContextMenu(e, commit);
@@ -887,7 +1074,23 @@
         window.dispatchEvent(new CustomEvent('closeAllGraphMenus'));
         return;
       }
-      if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT' || activeEl.isContentEditable)) return;
+
+      if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'a' || ev.key === 'A' || ev.code === 'KeyA')) {
+        const inDetail = Boolean(activeEl?.closest?.('.detail-panel'));
+        if (inDetail) return;
+        const commitList = commits || [];
+        if (commitList.length === 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.getSelection()?.removeAllRanges();
+        const allHashes = commitList.map((c: any) => c.hash);
+        const primary = selectedHash && allHashes.includes(selectedHash) ? selectedHash : allHashes[0];
+        onSetSelection?.(allHashes, primary, primary, true);
+        return;
+      }
+
       const selHash = selectedHash;
       if (!selHash) return;
       const commitList = commits || [];
@@ -899,8 +1102,7 @@
         openEditCommitMessageDialog(commit);
       } else if ((ev.metaKey || ev.ctrlKey) && (ev.key === 'c' || ev.key === 'C') && !window.getSelection()?.toString()) {
         ev.preventDefault();
-        navigator.clipboard.writeText(commit.hash);
-        showToast('Copied ' + commit.hash.slice(0, 8) + ' to clipboard');
+        copyRevisions(getHashesToCopy(selHash));
       } else if (ev.key === 'ArrowLeft') {
         const childCommit = commitList.find((c: any) => c.parents && c.parents.includes(commit.hash));
         if (childCommit) {
@@ -916,7 +1118,7 @@
     };
 
     document.addEventListener('mousedown', mousedownHandler);
-    window.addEventListener('keydown', keydownHandler);
+    window.addEventListener('keydown', keydownHandler, true);
     window.addEventListener('closeAllGraphMenus', closeAllMenus);
 
     const blurHandler = () => {
@@ -941,7 +1143,7 @@
 
     return () => {
       document.removeEventListener('mousedown', mousedownHandler);
-      window.removeEventListener('keydown', keydownHandler);
+      window.removeEventListener('keydown', keydownHandler, true);
       window.removeEventListener('closeAllGraphMenus', closeAllMenus);
       window.removeEventListener('blur', blurHandler);
       document.removeEventListener('visibilitychange', visHandler);
@@ -1075,6 +1277,8 @@
 
   <div
     class="scroll-content"
+    bind:this={scrollContentEl}
+    onmousedown={onScrollContentMouseDown}
     style="height: {commits.length * ROW_HEIGHT}px; position: relative; min-width: 100%; width: max-content;"
   >
     <div
@@ -1115,9 +1319,13 @@
             class:is-merge={isMerge}
             class:is-current-branch={isCur}
             class:is-head={isHead}
-            class:selected={commit.hash === selectedHash}
+            class:selected={selectedHashes.includes(commit.hash) || commit.hash === selectedHash}
             style="height: 25px;"
-            onclick={() => onSelectCommit(commit.hash)}
+            onmousedown={(e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault(); }}
+            onclick={(e) => {
+              if (suppressNextRowClick) return;
+              onSelectCommit(commit.hash, e);
+            }}
             oncontextmenu={(e) => onContextMenu(e, commit)}
             onkeydown={(e) => { if (e.key === 'Enter') onSelectCommit(commit.hash); }}
           >
@@ -1186,6 +1394,12 @@
         {/each}
       </div>
     </div>
+    {#if marqueeBox}
+      <div
+        class="marquee-selection-box"
+        style="left: {marqueeBox.left}px; top: {marqueeBox.top}px; width: {marqueeBox.width}px; height: {marqueeBox.height}px;"
+      ></div>
+    {/if}
   </div>
 </div>
 
@@ -1204,6 +1418,8 @@
     bottom: 0;
     overflow-y: auto;
     overflow-x: auto;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .commit-list-container::-webkit-scrollbar {
     width: 6px;
@@ -1369,6 +1585,11 @@
     border-bottom: none;
     min-width: 100%;
     width: max-content;
+    outline: none;
+  }
+  .commit-row:focus,
+  .commit-row:focus-visible {
+    outline: none;
   }
   .commit-row * {
     box-sizing: border-box;
@@ -1638,5 +1859,14 @@
   :global(.as-dialog-btn-primary:hover) {
     background: #3068d9;
     border-color: #3068d9;
+  }
+  .marquee-selection-box {
+    position: absolute;
+    background: rgba(53, 116, 240, 0.16);
+    border: 1px solid rgba(53, 116, 240, 0.78);
+    border-radius: 2px;
+    pointer-events: none;
+    z-index: 30;
+    box-sizing: border-box;
   }
 </style>

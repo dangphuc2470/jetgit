@@ -372,13 +372,60 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
         break;
       }
       case 'selectCommit': {
-        const hash = msg.payload as string;
+        const rawPayload = msg.payload as any;
+        const loadAll = Boolean(rawPayload && !Array.isArray(rawPayload) && typeof rawPayload === 'object' && rawPayload.loadAll);
+        const hashes: string[] = Array.isArray(rawPayload)
+          ? rawPayload.filter(Boolean)
+          : (rawPayload && typeof rawPayload === 'object' && Array.isArray(rawPayload.hashes))
+            ? rawPayload.hashes.filter(Boolean)
+            : [rawPayload as string].filter(Boolean);
+        if (hashes.length === 0) break;
         try {
-          const [files, branches] = await Promise.all([
-            this.gitService.getCommitFiles(hash),
-            this.gitService.getCommitBranches(hash),
-          ]);
-          this.view?.webview.postMessage({ type: 'commitFiles', payload: { hash, files, branches } });
+          if (hashes.length === 1) {
+            const hash = hashes[0];
+            const [files, branches] = await Promise.all([
+              this.gitService.getCommitFiles(hash),
+              this.gitService.getCommitBranches(hash),
+            ]);
+            this.view?.webview.postMessage({
+              type: 'commitFiles',
+              payload: { hash, hashes, files, branches, totalCommits: 1, loadedCommits: 1, truncated: false },
+            });
+          } else {
+            const LIMIT = 50;
+            const truncated = !loadAll && hashes.length > LIMIT;
+            const targetHashes = truncated ? hashes.slice(0, LIMIT) : hashes;
+            const branchesPromise = this.gitService.getCommitBranches(hashes[0]);
+            const allFilesPerCommit: any[][] = [];
+            for (let i = 0; i < targetHashes.length; i += 25) {
+              const batch = targetHashes.slice(i, i + 25);
+              const batchResults = await Promise.all(batch.map((h) => this.gitService.getCommitFiles(h)));
+              allFilesPerCommit.push(...batchResults);
+            }
+            const branches = await branchesPromise;
+            const mergedMap = new Map<string, any>();
+            for (let i = 0; i < targetHashes.length; i++) {
+              const h = targetHashes[i];
+              for (const f of allFilesPerCommit[i]) {
+                if (!mergedMap.has(f.path)) {
+                  mergedMap.set(f.path, { ...f, commitHash: h });
+                }
+              }
+            }
+            const files = Array.from(mergedMap.values());
+            this.view?.webview.postMessage({
+              type: 'commitFiles',
+              payload: {
+                hash: hashes[0],
+                hashes,
+                files,
+                branches,
+                totalCommits: hashes.length,
+                loadedCommits: targetHashes.length,
+                truncated,
+              },
+            });
+          }
         } catch (err: any) {
           vscode.window.showErrorMessage(`Failed to get commit files: ${err.message}`);
         }

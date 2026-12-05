@@ -18,15 +18,29 @@
     path: string;
     status: string;
     oldPath?: string;
+    commitHash?: string;
   }
 
   interface Props {
     commit: CommitInfo | null;
     files: FileChange[];
     branches?: string[];
+    selectedCount?: number;
+    filesTruncated?: boolean;
+    loadedFilesCommits?: number;
+    onLoadAllFiles?: () => void;
   }
 
-  let { commit = null, files = [], branches = [] }: Props = $props();
+  let {
+    commit = null,
+    files = [],
+    branches = [],
+    selectedCount = 1,
+    filesTruncated = false,
+    loadedFilesCommits = 0,
+    onLoadAllFiles,
+  }: Props = $props();
+  let loadingAllFiles = $state(false);
   let showBranches = $state(false);
   let lastCommitHash = $state('');
   let detailEl = $state<HTMLDivElement>();
@@ -77,6 +91,12 @@
     }
   });
 
+  $effect(() => {
+    void filesTruncated;
+    void selectedCount;
+    loadingAllFiles = false;
+  });
+
   const tagAndRefNames = $derived.by(() => {
     if (!commit?.refs || commit.refs.length === 0) return [];
     return commit.refs
@@ -87,7 +107,7 @@
   function handleFileClick(file: FileChange): void {
     if (!commit) return;
     postMessage('openDiff', {
-      hash: commit.hash,
+      hash: file.commitHash || commit.hash,
       file: { path: file.path, status: file.status, oldPath: file.oldPath },
       files: files.map((f) => f.path),
     });
@@ -199,7 +219,25 @@
 {#if commit}
   <div class="detail" bind:this={detailEl}>
     <div class="files-section" style:height={`${filesPercent}%`}>
-      <div class="files-header">Changed Files ({files.length})</div>
+      <div class="files-header">
+        Changed Files ({files.length}){#if selectedCount > 1} · {selectedCount} commits{/if}
+      </div>
+      {#if filesTruncated}
+        <div class="files-limit-banner">
+          <span>Showing {loadedFilesCommits} of {selectedCount} commits</span>
+          <button
+            type="button"
+            class="files-load-all-btn"
+            disabled={loadingAllFiles}
+            onclick={() => {
+              loadingAllFiles = true;
+              onLoadAllFiles?.();
+            }}
+          >
+            {loadingAllFiles ? 'Loading...' : 'Load all'}
+          </button>
+        </div>
+      {/if}
       {#if files.length === 0}
         <div class="loading-files">Loading...</div>
       {:else}
@@ -413,6 +451,39 @@
     font-weight: 600;
     font-size: 0.9em;
     color: var(--vscode-descriptionForeground);
+  }
+  .files-limit-banner {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 12px 6px 12px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.12));
+    border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
+    font-size: 0.82em;
+    color: var(--vscode-descriptionForeground);
+  }
+  .files-load-all-btn {
+    background: none;
+    border: none;
+    padding: 1px 4px;
+    font-size: inherit;
+    font-weight: 600;
+    color: var(--vscode-textLink-foreground, #3794ff);
+    cursor: pointer;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  .files-load-all-btn:hover:not(:disabled) {
+    text-decoration: underline;
+    background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.15));
+  }
+  .files-load-all-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
   .loading-files {
     padding: 4px 12px;

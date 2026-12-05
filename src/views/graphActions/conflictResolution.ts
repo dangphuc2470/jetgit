@@ -141,7 +141,7 @@ export async function withSmartStashOnConflict(
 
     const smartLabel = `Smart ${actionLabel}`;
     const stashLabel = `Stash & ${actionLabel}`;
-    const message = `${actionLabel} Failed: Your local changes would be overwritten by ${pastAction}.${filesText}\n\nIntelliJ Git can stash your changes, perform the ${actionLabel.toLowerCase()}, and optionally re-apply them.`;
+    const message = `${actionLabel} Failed: Your local changes would be overwritten by ${pastAction}.${filesText}\n\nJetGit can stash your changes, perform the ${actionLabel.toLowerCase()}, and optionally re-apply them.`;
 
     const choice = await vscode.window.showWarningMessage(
       message,

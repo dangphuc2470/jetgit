@@ -104,8 +104,12 @@
   let commits = $state<any[]>([]);
   let graphWidth = $state(1);
   let selectedHash = $state<string | null>(null);
+  let selectedHashes = $state<string[]>([]);
+  let selectionAnchorHash = $state<string | null>(null);
   let selectedFiles = $state<any[]>([]);
   let selectedBranches = $state<string[]>([]);
+  let filesTruncated = $state(false);
+  let loadedFilesCommits = $state(0);
   let loading = $state(true);
   let scrollToIndex = $state(-1);
   let branchData = $state<any>({ branches: [], tags: [], currentBranch: "" });
@@ -141,11 +145,108 @@
     postMessage("clearFinishedTasks");
   }
 
-  function onSelectCommit(hash: string) {
+  function onSelectCommit(hash: string, e?: MouseEvent) {
+    const isToggle = !!(e && (e.ctrlKey || e.metaKey));
+    const isRange = !!(e && e.shiftKey);
+
+    if (isRange) {
+      const anchor = selectionAnchorHash || selectedHash || hash;
+      const startIdx = commits.findIndex((c) => c.hash === anchor);
+      const endIdx = commits.findIndex((c) => c.hash === hash);
+      if (startIdx !== -1 && endIdx !== -1) {
+        const lo = Math.min(startIdx, endIdx);
+        const hi = Math.max(startIdx, endIdx);
+        const rangeHashes = commits.slice(lo, hi + 1).map((c) => c.hash);
+        if (isToggle) {
+          const merged = new Set(selectedHashes);
+          for (const h of rangeHashes) merged.add(h);
+          selectedHashes = commits.filter((c) => merged.has(c.hash)).map((c) => c.hash);
+        } else {
+          selectedHashes = rangeHashes;
+        }
+        if (!selectionAnchorHash) selectionAnchorHash = anchor;
+        selectedHash = hash;
+        selectedFiles = [];
+        selectedBranches = [];
+        filesTruncated = false;
+        loadedFilesCommits = 0;
+        postMessage("selectCommit", selectedHashes.length > 1 ? [...selectedHashes] : hash);
+        return;
+      }
+    }
+
+    if (isToggle) {
+      const baseSelection = selectedHashes.length > 0
+        ? selectedHashes
+        : (selectedHash ? [selectedHash] : []);
+      if (baseSelection.includes(hash)) {
+        const next = baseSelection.filter((h) => h !== hash);
+        selectedHashes = next;
+        const nextPrimary = selectedHash === hash
+          ? (next.length > 0 ? next[next.length - 1] : null)
+          : selectedHash;
+        selectedHash = nextPrimary;
+        selectedFiles = [];
+        selectedBranches = [];
+        filesTruncated = false;
+        loadedFilesCommits = 0;
+        if (next.length > 1) {
+          postMessage("selectCommit", [...next]);
+        } else if (nextPrimary) {
+          postMessage("selectCommit", nextPrimary);
+        }
+      } else {
+        const next = [...baseSelection, hash];
+        selectedHashes = next;
+        selectionAnchorHash = hash;
+        selectedHash = hash;
+        selectedFiles = [];
+        selectedBranches = [];
+        filesTruncated = false;
+        loadedFilesCommits = 0;
+        postMessage("selectCommit", next.length > 1 ? [...next] : hash);
+      }
+      return;
+    }
+
+    selectedHashes = [hash];
+    selectionAnchorHash = hash;
     selectedHash = hash;
     selectedFiles = [];
     selectedBranches = [];
+    filesTruncated = false;
+    loadedFilesCommits = 0;
     postMessage("selectCommit", hash);
+  }
+
+  function onSetSelection(hashes: string[], primaryHash: string | null, anchorHash?: string | null, fetchDetail = true) {
+    selectedHashes = hashes;
+    if (anchorHash !== undefined) selectionAnchorHash = anchorHash;
+    if (primaryHash !== selectedHash) {
+      selectedHash = primaryHash;
+      selectedFiles = [];
+      selectedBranches = [];
+      filesTruncated = false;
+      loadedFilesCommits = 0;
+    }
+    if (fetchDetail) {
+      if (hashes.length > 1) {
+        selectedFiles = [];
+        filesTruncated = false;
+        loadedFilesCommits = 0;
+        postMessage("selectCommit", [...hashes]);
+      } else if (primaryHash) {
+        filesTruncated = false;
+        loadedFilesCommits = 0;
+        postMessage("selectCommit", primaryHash);
+      }
+    }
+  }
+
+  function onLoadAllFiles() {
+    if (selectedHashes.length > 1) {
+      postMessage("selectCommit", { hashes: [...selectedHashes], loadAll: true });
+    }
   }
 
   function onFilter(filter: any) {
@@ -200,6 +301,8 @@
           loading = false;
           commits = [];
           selectedHash = null;
+          selectedHashes = [];
+          selectionAnchorHash = null;
           selectedFiles = [];
           selectedBranches = [];
           activeBranch = "";
@@ -382,15 +485,22 @@
         }
         case "commitFiles": {
           const p = msg.payload;
-          if (p.hash === selectedHash) {
+          const isMatch = Array.isArray(p.hashes) && selectedHashes.length > 1
+            ? (p.hashes.length === selectedHashes.length && p.hashes.every((h: string, i: number) => h === selectedHashes[i]))
+            : (p.hash === selectedHash);
+          if (isMatch) {
             selectedFiles = p.files;
             selectedBranches = p.branches || [];
+            filesTruncated = Boolean(p.truncated);
+            loadedFilesCommits = typeof p.loadedCommits === 'number' ? p.loadedCommits : 0;
           }
           break;
         }
         case "scrollToCommit": {
           const hash2 = msg.payload;
           selectedHash = hash2;
+          selectedHashes = [hash2];
+          selectionAnchorHash = hash2;
           selectedFiles = [];
           selectedBranches = [];
           postMessage("selectCommit", hash2);
@@ -419,8 +529,10 @@
     } catch (e) {}
 
     const onKeyEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && selectedHash) {
+      if (e.key === "Escape" && (selectedHash || selectedHashes.length > 0)) {
         selectedHash = null;
+        selectedHashes = [];
+        selectionAnchorHash = null;
       }
     };
     window.addEventListener("keydown", onKeyEscape);
@@ -632,9 +744,11 @@
           {commits}
           {graphWidth}
           {selectedHash}
+          {selectedHashes}
           {scrollToIndex}
           {viewOptions}
           {onSelectCommit}
+          {onSetSelection}
           {onLoadMore}
           {onRebaseFromHere}
         />
@@ -647,7 +761,7 @@
         <button
           class="detail-close-btn"
           title="Close Details (Esc)"
-          onclick={() => { selectedHash = null; }}
+          onclick={() => { selectedHash = null; selectedHashes = []; selectionAnchorHash = null; }}
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
             <path d="M1.5 1.5L10.5 10.5M1.5 10.5L10.5 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -657,6 +771,10 @@
           commit={selectedCommit}
           files={selectedFiles}
           branches={selectedBranches}
+          selectedCount={selectedHashes.length || (selectedHash ? 1 : 0)}
+          {filesTruncated}
+          {loadedFilesCommits}
+          {onLoadAllFiles}
         />
       </div>
     {/if}

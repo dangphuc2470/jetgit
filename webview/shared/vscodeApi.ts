@@ -205,7 +205,21 @@ export function openCreateBranchDialog(startPoint?: string): void {
   const titleEl = card.querySelector('.as-cb-title') as HTMLElement;
   titleEl.textContent = 'New Branch from \'' + displayBase + '\'';
   const nameInput = card.querySelector('#as-cb-name') as HTMLInputElement;
-  nameInput.value = '';
+  const isHashOrHead = baseName === 'HEAD' || /^[0-9a-f]{7,40}$/i.test(baseName);
+  let defaultBranchName = '';
+  if (!isHashOrHead) {
+    const branchData = (window as any).__GIT_BRANCH_DATA__;
+    const branches: any[] = Array.isArray(branchData?.branches) ? branchData.branches : [];
+    const matchedRemote = branches.find((b: any) => b.remote && b.name === baseName);
+    if (matchedRemote && baseName.includes('/')) {
+      defaultBranchName = baseName.slice(baseName.indexOf('/') + 1);
+    } else if (branches.length === 0) {
+      defaultBranchName = baseName.replace(/^origin\//, '');
+    } else {
+      defaultBranchName = baseName;
+    }
+  }
+  nameInput.value = defaultBranchName;
   nameInput.placeholder = 'New branch name (e.g. feature/...)';
   const checkoutBox = card.querySelector('#as-cb-checkout') as HTMLInputElement;
   const overwriteBox = card.querySelector('#as-cb-overwrite') as HTMLInputElement;

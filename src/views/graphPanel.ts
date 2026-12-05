@@ -386,24 +386,32 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
       }
       case 'openDiff': {
         try {
-          const { hash, file } = msg.payload;
+          const { hash, file, files } = msg.payload;
 
           const commit = this.allCommits.find(c => c.hash === hash);
-          const parentHash = commit?.parents?.[0] || `${hash}~1`;
+          const hasParent = Boolean(commit?.parents?.[0]);
+          const parentHash = commit?.parents?.[0] || (commit ? '4b825dc642cb6eb9a060e54bf8d69288fbee4904' : `${hash}~1`);
+          const parentLabel = hasParent ? commit!.parents[0].slice(0, 7) : (commit ? 'Empty' : `${hash.slice(0, 7)}~1`);
           const filePath = file.path as string;
           const oldPath = (file.oldPath || filePath) as string;
+          const filesList: string[] = Array.isArray(files) && files.length > 0 ? files : [filePath];
 
-          const leftUri = file.status === 'A'
-            ? GitContentProvider.emptyUri()
-            : GitContentProvider.makeUri(parentHash, oldPath);
-          const rightUri = file.status === 'D'
-            ? GitContentProvider.emptyUri()
-            : GitContentProvider.makeUri(hash, filePath);
-
-          const fileName = filePath.split('/').pop() || filePath;
-          const title = `${fileName} (${hash.slice(0, 7)})`;
-
-          await vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title);
+          CommitReviewPanel.createOrShow(
+            this.extensionUri,
+            this.gitService,
+            filePath,
+            filesList,
+            undefined,
+            true,
+            {
+              baseRef: parentHash,
+              targetRef: hash,
+              baseTitle: parentLabel,
+              targetTitle: hash.slice(0, 7),
+              oldPaths: oldPath !== filePath ? { [filePath]: oldPath } : undefined,
+            },
+            this.log,
+          );
         } catch (err: any) {
           this.log.appendLine(`openDiff ERROR: ${err.message}`);
           vscode.window.showErrorMessage(`Diff failed: ${err.message}`);

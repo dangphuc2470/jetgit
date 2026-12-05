@@ -150,6 +150,19 @@ export class GitService {
     throw new Error('Git command failed after retries');
   }
 
+  async execBuffer(
+    args: string[],
+    maxBuffer = 25 * 1024 * 1024,
+  ): Promise<Buffer> {
+    const { stdout } = await execFileAsync('git', args, {
+      cwd: this.cwd,
+      maxBuffer,
+      encoding: 'buffer',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+    return stdout as unknown as Buffer;
+  }
+
   async getRepoRoot(): Promise<string> {
     const out = await this.exec(['rev-parse', '--show-toplevel']);
     return out.trim();

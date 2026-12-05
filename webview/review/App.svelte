@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { highlightCode, computeWordDiff } from "../shared/syntaxHighlight";
-  import type { ExtensionToReviewMessage } from "../shared/protocol";
+  import type { ExtensionToReviewMessage, ImageDiffData } from "../shared/protocol";
   import { getVsCodeApi } from "$shared/vscodeApi";
   import { LINE_HEIGHT, state as reviewState, runtime, undoStack, redoStack } from "./state";
   import type { DiffBlock } from "./types";
@@ -50,6 +50,18 @@
   let baseTitle = $state("");
   let targetTitle = $state("");
   let highlightWords = $state(true);
+  let imageDiff = $state<ImageDiffData | null>(null);
+  let svgViewMode = $state<'preview' | 'code'>('preview');
+  let baseImageDim = $state<{ width: number; height: number } | null>(null);
+  let currentImageDim = $state<{ width: number; height: number } | null>(null);
+  let showImagePreview = $derived(Boolean(imageDiff && (imageDiff.kind === 'binary' || svgViewMode === 'preview')));
+
+  function formatBytes(bytes?: number): string {
+    if (bytes === undefined || bytes === null) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
 
   let blocks = $state<DiffBlock[]>([]);
   let sLeft = $state(0);
@@ -69,8 +81,16 @@
   // Master checkbox status
   let stagedBlocksCount = $derived(blocks.filter((b) => b.staged).length);
   let totalBlocksCount = $derived(blocks.length);
-  let isMasterChecked = $derived(stagedBlocksCount === totalBlocksCount && totalBlocksCount > 0);
-  let isMasterIndeterminate = $derived(stagedBlocksCount > 0 && stagedBlocksCount < totalBlocksCount);
+  let isMasterChecked = $derived(
+    imageDiff?.kind === 'binary'
+      ? Boolean(stagedDiff && stagedDiff.trim())
+      : stagedBlocksCount === totalBlocksCount && totalBlocksCount > 0
+  );
+  let isMasterIndeterminate = $derived(
+    imageDiff?.kind === 'binary'
+      ? false
+      : stagedBlocksCount > 0 && stagedBlocksCount < totalBlocksCount
+  );
 
   let leftLineMap = $derived.by(() => {
     const map: Record<number, DiffBlock> = {};
@@ -244,6 +264,20 @@
 
   function handleToggleMasterStage() {
     const nextChecked = !isMasterChecked;
+
+    if (imageDiff?.kind === 'binary') {
+      vscode.postMessage({
+        type: "updateBlockStage",
+        payload: {
+          filePath,
+          stagedContent: "",
+          stagedCount: nextChecked ? 1 : 0,
+          totalCount: 1,
+        },
+      });
+      return;
+    }
+
     for (const b of blocks) {
       b.staged = nextChecked;
     }
@@ -811,6 +845,8 @@
           stagedDiff === (data.stagedDiff || "") &&
           baseContent === (data.baseContent !== undefined ? data.baseContent : "") &&
           currentContent === (data.currentContent !== undefined ? data.currentContent : "") &&
+          imageDiff?.baseDataUri === data.imageDiff?.baseDataUri &&
+          imageDiff?.currentDataUri === data.imageDiff?.currentDataUri &&
           readOnly === (data.readOnly === true) &&
           !data.focusTarget;
 
@@ -828,7 +864,11 @@
           lastRenderedFilePath = "";
           undoStack.length = 0;
           redoStack.length = 0;
+          svgViewMode = 'preview';
         }
+
+        baseImageDim = null;
+        currentImageDim = null;
 
         filePath = data.path || "";
         fileName = data.fileName || filePath.split("/").pop() || "";
@@ -837,6 +877,7 @@
         stagedDiff = data.stagedDiff || "";
         baseContent = data.baseContent !== undefined ? data.baseContent : "";
         currentContent = data.currentContent !== undefined ? data.currentContent : "";
+        imageDiff = data.imageDiff || null;
         filesList = data.filesList || [];
         currentFileIndex = data.currentFileIndex || 0;
         readOnly = data.readOnly === true;
@@ -1118,6 +1159,9 @@
       }
     }}
     onRefresh={() => vscode.postMessage({ type: 'refreshDiff', payload: filePath })}
+    imageMode={imageDiff?.kind ?? null}
+    {svgViewMode}
+    onToggleSvgViewMode={() => { svgViewMode = svgViewMode === 'preview' ? 'code' : 'preview'; }}
   />
 
   <!-- Column Headers -->
@@ -1134,94 +1178,159 @@
         <span class="editable-badge" title="You can edit this file directly">✎ Editable</span>
       {/if}
     </div>
+    {#if !showImagePreview}
+      <div class="col-header-ruler-spacer"></div>
+    {/if}
   </div>
 
   <!-- Diff Viewport Wrapper -->
   <div class="studio-diff-viewport-wrapper">
-    <!-- Left Pane (Base) -->
-    <div
-      class="editor-pane left-pane"
-      bind:this={leftPaneEl}
-      onscroll={onLeftScroll}
-      onwheel={(e) => onWheelPane(leftPaneEl, "left", e)}
-      onpointerdown={() => setScroller("left")}
-    >
-      {#if leftRenderLines.length === 0 && rightRenderLines.length === 0}
-        <div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground, #7f848e); font-size: 13px; pointer-events: none;">
-          <span>{filePath ? 'No differences or empty file' : 'Loading diff...'}</span>
-        </div>
-      {:else}
-        <div class="editor-lines-container">
-          {#each leftRenderLines as line (line.lineNum)}
-            <div class={line.rowClass} data-line={line.lineNum}>
-              <span class="gutter-num">{line.lineNum}</span>
-              <span class="line-content">{@html line.html || "&nbsp;"}</span>
+    {#if showImagePreview && imageDiff}
+      <!-- Left Image Pane (Base) -->
+      <div class="image-diff-pane left-pane">
+        {#if imageDiff.baseDataUri}
+          <div class="image-diff-stage">
+            <div class="image-checkerboard">
+              <img
+                src={imageDiff.baseDataUri}
+                alt={`Base ${fileName}`}
+                class="image-diff-img"
+                onload={(e) => {
+                  const img = e.currentTarget as HTMLImageElement;
+                  baseImageDim = { width: img.naturalWidth, height: img.naturalHeight };
+                }}
+              />
             </div>
-          {/each}
-          {#each leftInsertions as ins (ins.id)}
-            <div class="diff-insertion-line insertion-add" style={`top: ${ins.topY}px;`}></div>
-          {/each}
-        </div>
-      {/if}
-    </div>
-
-    <!-- Middle Gutter (SVG Ribbons & Actions) -->
-    <DiffRibbon
-      bind:gutterEl={middleGutterEl}
-      {blocks}
-      {sLeft}
-      {sRight}
-      {viewH}
-      {readOnly}
-      {activeBlockId}
-      onRevertBlock={handleRevertBlock}
-      onToggleStageBlock={handleToggleStageBlock}
-    />
-
-    <!-- Right Pane (Current Working Copy) -->
-    <div
-      class="editor-pane right-pane"
-      tabindex="0"
-      bind:this={rightPaneEl}
-      onscroll={onRightScroll}
-      onwheel={(e) => onWheelPane(rightPaneEl, "right", e)}
-      onpointerdown={() => setScroller("right")}
-      onmousedown={onRightMouseDown}
-      onmousemove={onRightMouseMove}
-      onmouseup={onRightMouseUp}
-      onkeydown={onRightKeyDown}
-      onpaste={onRightPaste}
-    >
-      {#if leftRenderLines.length === 0 && rightRenderLines.length === 0}
-        <div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground, #7f848e); font-size: 13px; pointer-events: none;">
-          <span>{filePath ? 'No differences or empty file' : 'Loading diff...'}</span>
-        </div>
-      {:else}
-        <div class="editor-lines-container">
-          {#each rightRenderLines as line (line.lineNum)}
-            <div class={`${line.rowClass} in-right`} data-line={line.lineNum}>
-              <span class="gutter-num">{line.lineNum}</span>
-              <span
-                class="line-content"
-                data-line={line.lineNum}
-                oninput={(e) => handleLineInput(e.currentTarget as HTMLElement)}
-              >
-                {@html line.html || "&nbsp;"}
-              </span>
+            <div class="image-diff-meta">
+              {#if baseImageDim}
+                <span>{baseImageDim.width} × {baseImageDim.height} px</span>
+              {/if}
+              {#if imageDiff.baseSize !== undefined}
+                <span>{formatBytes(imageDiff.baseSize)}</span>
+              {/if}
             </div>
-          {/each}
-          {#each rightInsertions as ins (ins.id)}
-            <div class="diff-insertion-line insertion-del" style={`top: ${ins.topY}px;`}></div>
-          {/each}
-        </div>
-      {/if}
-    </div>
+          </div>
+        {:else}
+          <div class="image-diff-empty">No previous image</div>
+        {/if}
+      </div>
 
-    <!-- Overview Ruler -->
-    <OverviewRuler
-      {blocks}
-      totalLines={Math.max(currentLines.length, baseLines.length, 1)}
-      onJumpToBlock={(idx) => jumpToBlock(idx, true)}
-    />
+      <div class="image-diff-divider"></div>
+
+      <!-- Right Image Pane (Current) -->
+      <div class="image-diff-pane right-pane">
+        {#if imageDiff.currentDataUri}
+          <div class="image-diff-stage">
+            <div class="image-checkerboard">
+              <img
+                src={imageDiff.currentDataUri}
+                alt={`Current ${fileName}`}
+                class="image-diff-img"
+                onload={(e) => {
+                  const img = e.currentTarget as HTMLImageElement;
+                  currentImageDim = { width: img.naturalWidth, height: img.naturalHeight };
+                }}
+              />
+            </div>
+            <div class="image-diff-meta">
+              {#if currentImageDim}
+                <span>{currentImageDim.width} × {currentImageDim.height} px</span>
+              {/if}
+              {#if imageDiff.currentSize !== undefined}
+                <span>{formatBytes(imageDiff.currentSize)}</span>
+              {/if}
+            </div>
+          </div>
+        {:else}
+          <div class="image-diff-empty">No current image (Deleted)</div>
+        {/if}
+      </div>
+    {:else}
+      <!-- Left Pane (Base) -->
+      <div
+        class="editor-pane left-pane"
+        bind:this={leftPaneEl}
+        onscroll={onLeftScroll}
+        onwheel={(e) => onWheelPane(leftPaneEl, "left", e)}
+        onpointerdown={() => setScroller("left")}
+      >
+        {#if leftRenderLines.length === 0 && rightRenderLines.length === 0}
+          <div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground, #7f848e); font-size: 13px; pointer-events: none;">
+            <span>{filePath ? 'No differences or empty file' : 'Loading diff...'}</span>
+          </div>
+        {:else}
+          <div class="editor-lines-container">
+            {#each leftRenderLines as line (line.lineNum)}
+              <div class={line.rowClass} data-line={line.lineNum}>
+                <span class="gutter-num">{line.lineNum}</span>
+                <span class="line-content">{@html line.html || "&nbsp;"}</span>
+              </div>
+            {/each}
+            {#each leftInsertions as ins (ins.id)}
+              <div class="diff-insertion-line insertion-add" style={`top: ${ins.topY}px;`}></div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <!-- Middle Gutter (SVG Ribbons & Actions) -->
+      <DiffRibbon
+        bind:gutterEl={middleGutterEl}
+        {blocks}
+        {sLeft}
+        {sRight}
+        {viewH}
+        {readOnly}
+        {activeBlockId}
+        onRevertBlock={handleRevertBlock}
+        onToggleStageBlock={handleToggleStageBlock}
+      />
+
+      <!-- Right Pane (Current Working Copy) -->
+      <div
+        class="editor-pane right-pane"
+        tabindex="0"
+        bind:this={rightPaneEl}
+        onscroll={onRightScroll}
+        onwheel={(e) => onWheelPane(rightPaneEl, "right", e)}
+        onpointerdown={() => setScroller("right")}
+        onmousedown={onRightMouseDown}
+        onmousemove={onRightMouseMove}
+        onmouseup={onRightMouseUp}
+        onkeydown={onRightKeyDown}
+        onpaste={onRightPaste}
+      >
+        {#if leftRenderLines.length === 0 && rightRenderLines.length === 0}
+          <div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground, #7f848e); font-size: 13px; pointer-events: none;">
+            <span>{filePath ? 'No differences or empty file' : 'Loading diff...'}</span>
+          </div>
+        {:else}
+          <div class="editor-lines-container">
+            {#each rightRenderLines as line (line.lineNum)}
+              <div class={`${line.rowClass} in-right`} data-line={line.lineNum}>
+                <span class="gutter-num">{line.lineNum}</span>
+                <span
+                  class="line-content"
+                  data-line={line.lineNum}
+                  oninput={(e) => handleLineInput(e.currentTarget as HTMLElement)}
+                >
+                  {@html line.html || "&nbsp;"}
+                </span>
+              </div>
+            {/each}
+            {#each rightInsertions as ins (ins.id)}
+              <div class="diff-insertion-line insertion-del" style={`top: ${ins.topY}px;`}></div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <!-- Overview Ruler -->
+      <OverviewRuler
+        {blocks}
+        totalLines={Math.max(currentLines.length, baseLines.length, 1)}
+        onJumpToBlock={(idx) => jumpToBlock(idx, true)}
+      />
+    {/if}
   </div>
 </div>

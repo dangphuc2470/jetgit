@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { GitService } from '../git/gitService';
 import { getThemeTokens, getNonce } from '../utils/themeTokens';
-import { ReviewToExtensionMessage, ExtensionToReviewMessage } from '../shared/protocol';
+import { ReviewToExtensionMessage, ExtensionToReviewMessage, ImageDiffData } from '../shared/protocol';
 import { getJetGitSettings } from '../utils/settings';
 
 export interface ReviewRevisions {
@@ -11,7 +11,20 @@ export interface ReviewRevisions {
   targetRef?: string;
   baseTitle?: string;
   targetTitle?: string;
+  oldPaths?: Record<string, string>;
 }
+
+const IMAGE_MIME_MAP: Record<string, { kind: 'binary' | 'svg'; mime: string }> = {
+  '.png': { kind: 'binary', mime: 'image/png' },
+  '.jpg': { kind: 'binary', mime: 'image/jpeg' },
+  '.jpeg': { kind: 'binary', mime: 'image/jpeg' },
+  '.gif': { kind: 'binary', mime: 'image/gif' },
+  '.webp': { kind: 'binary', mime: 'image/webp' },
+  '.bmp': { kind: 'binary', mime: 'image/bmp' },
+  '.ico': { kind: 'binary', mime: 'image/x-icon' },
+  '.avif': { kind: 'binary', mime: 'image/avif' },
+  '.svg': { kind: 'svg', mime: 'image/svg+xml' },
+};
 
 export class CommitReviewPanel {
   public static currentPanel: CommitReviewPanel | undefined;
@@ -30,6 +43,7 @@ export class CommitReviewPanel {
     stagedDiff: string;
     baseContent: string;
     currentContent: string;
+    imageDiff?: ImageDiffData;
     readOnly: boolean;
   };
 
@@ -193,6 +207,35 @@ export class CommitReviewPanel {
     return '';
   }
 
+  private getImageInfo(filePath: string): { kind: 'binary' | 'svg'; mime: string } | null {
+    const ext = path.extname(filePath).toLowerCase();
+    return IMAGE_MIME_MAP[ext] || null;
+  }
+
+  private async fetchBaseBuffer(filePath: string, ref = 'HEAD'): Promise<Buffer | null> {
+    try {
+      const out = await this.gitService.execBuffer(['show', `${ref}:./${filePath}`]);
+      if (out && out.length > 0) return out;
+    } catch {}
+
+    try {
+      const out = await this.gitService.execBuffer(['show', `${ref}:${filePath}`]);
+      if (out && out.length > 0) return out;
+    } catch {}
+
+    try {
+      const repoRoot = await this.gitService.getRepoRoot();
+      const diskPath = await this.resolveFileDiskPath(filePath);
+      const relToRoot = path.relative(repoRoot, diskPath).replace(/\\/g, '/');
+      if (relToRoot && !relToRoot.startsWith('..')) {
+        const out = await this.gitService.execBuffer(['show', `${ref}:${relToRoot}`]);
+        if (out && out.length > 0) return out;
+      }
+    } catch {}
+
+    return null;
+  }
+
   async loadFile(
     filePath: string,
     filesList?: string[],
@@ -214,13 +257,54 @@ export class CommitReviewPanel {
       let baseContent = '';
       let currentContent = '';
       let stagedDiff = '';
+      let imageDiff: ImageDiffData | undefined;
+      const imageInfo = this.getImageInfo(filePath);
 
-      if (this.revisions?.baseRef) {
+      if (imageInfo?.kind === 'binary') {
+        let baseBuf: Buffer | null = null;
+        let currentBuf: Buffer | null = null;
+
+        if (this.revisions?.baseRef) {
+          const baseRef = this.revisions.baseRef;
+          const targetRef = this.revisions.targetRef || 'HEAD';
+          const oldPath = this.revisions.oldPaths?.[filePath] || filePath;
+          [baseBuf, currentBuf] = await Promise.all([
+            this.fetchBaseBuffer(oldPath, baseRef),
+            this.fetchBaseBuffer(filePath, targetRef),
+          ]);
+        } else {
+          const fullPath = await this.resolveFileDiskPath(filePath);
+          [baseBuf, currentBuf, stagedDiff] = await Promise.all([
+            this.fetchBaseBuffer(filePath, 'HEAD'),
+            (async () => {
+              try {
+                if (fs.existsSync(fullPath) && !fs.statSync(fullPath).isDirectory()) {
+                  return fs.readFileSync(fullPath);
+                }
+              } catch {}
+              return null;
+            })(),
+            this.gitService.exec(['diff', '--cached', '--', filePath]).catch(() => ''),
+          ]);
+        }
+
+        imageDiff = {
+          kind: 'binary',
+          baseDataUri: baseBuf && baseBuf.length > 0 ? `data:${imageInfo.mime};base64,${baseBuf.toString('base64')}` : undefined,
+          currentDataUri: currentBuf && currentBuf.length > 0 ? `data:${imageInfo.mime};base64,${currentBuf.toString('base64')}` : undefined,
+          baseSize: baseBuf?.length,
+          currentSize: currentBuf?.length,
+        };
+      } else if (this.revisions?.baseRef) {
         const baseRef = this.revisions.baseRef;
         const targetRef = this.revisions.targetRef || 'HEAD';
+        const oldPath = this.revisions.oldPaths?.[filePath] || filePath;
+        const diffArgs = oldPath !== filePath
+          ? ['diff', '-M', `${baseRef}..${targetRef}`, '--', oldPath, filePath]
+          : ['diff', `${baseRef}..${targetRef}`, '--', filePath];
         [diff, baseContent, currentContent] = await Promise.all([
-          this.gitService.exec(['diff', `${baseRef}..${targetRef}`, '--', filePath]).catch(() => ''),
-          this.fetchBaseContent(filePath, baseRef),
+          this.gitService.exec(diffArgs).catch(() => ''),
+          this.fetchBaseContent(oldPath, baseRef),
           this.fetchBaseContent(filePath, targetRef),
         ]);
       } else {
@@ -252,12 +336,26 @@ export class CommitReviewPanel {
         }
       }
 
+      if (imageInfo?.kind === 'svg') {
+        const baseBuf = baseContent ? Buffer.from(baseContent, 'utf8') : null;
+        const currentBuf = currentContent ? Buffer.from(currentContent, 'utf8') : null;
+        imageDiff = {
+          kind: 'svg',
+          baseDataUri: baseBuf && baseBuf.length > 0 ? `data:${imageInfo.mime};base64,${baseBuf.toString('base64')}` : undefined,
+          currentDataUri: currentBuf && currentBuf.length > 0 ? `data:${imageInfo.mime};base64,${currentBuf.toString('base64')}` : undefined,
+          baseSize: baseBuf?.length,
+          currentSize: currentBuf?.length,
+        };
+      }
+
       const isSameFile = this.lastLoadedState && this.lastLoadedState.filePath === filePath;
       const isUnchanged = isSameFile &&
         this.lastLoadedState!.diff === diff &&
         this.lastLoadedState!.stagedDiff === stagedDiff &&
         this.lastLoadedState!.baseContent === baseContent &&
         this.lastLoadedState!.currentContent === currentContent &&
+        this.lastLoadedState!.imageDiff?.baseDataUri === imageDiff?.baseDataUri &&
+        this.lastLoadedState!.imageDiff?.currentDataUri === imageDiff?.currentDataUri &&
         this.lastLoadedState!.readOnly === this.isReadOnly &&
         !focusTarget;
 
@@ -271,6 +369,7 @@ export class CommitReviewPanel {
         stagedDiff,
         baseContent,
         currentContent,
+        imageDiff,
         readOnly: this.isReadOnly,
       };
 
@@ -285,6 +384,7 @@ export class CommitReviewPanel {
           stagedDiff,
           baseContent,
           currentContent,
+          imageDiff,
           baseTitle: this.revisions?.baseTitle,
           targetTitle: this.revisions?.targetTitle,
           filesList: this.filesList,

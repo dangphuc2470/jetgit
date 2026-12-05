@@ -19,6 +19,9 @@
     onPrevFile: () => void;
     onNextFile: () => void;
     onRefresh: () => void;
+    imageMode?: 'binary' | 'svg' | null;
+    svgViewMode?: 'preview' | 'code';
+    onToggleSvgViewMode?: () => void;
   }
 
   let {
@@ -41,7 +44,12 @@
     onPrevFile,
     onNextFile,
     onRefresh,
+    imageMode = null,
+    svgViewMode = 'preview',
+    onToggleSvgViewMode,
   }: Props = $props();
+
+  let isImagePreviewActive = $derived(imageMode === 'binary' || (imageMode === 'svg' && svgViewMode === 'preview'));
 </script>
 
 <div class="studio-toolbar">
@@ -61,20 +69,39 @@
       </span>
     </div>
 
-    <button
-      type="button"
-      class="dropdown-pill"
-      id="pill-highlight-words"
-      data-tooltip={highlightWords ? "Highlight words" : "Do not highlight"}
-      onclick={onToggleHighlightWords}
-    >
-      <span class="pill-text">{highlightWords ? "Highlight words" : "Do not highlight"}</span>
-      <span class="pill-arrow">
-        <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-          <path d="M1.5 2.75L4 5.25L6.5 2.75" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </span>
-    </button>
+    {#if imageMode === 'svg' && onToggleSvgViewMode}
+      <button
+        type="button"
+        class="dropdown-pill"
+        id="pill-svg-view-mode"
+        data-tooltip={svgViewMode === 'preview' ? "Switch to code diff" : "Switch to image preview"}
+        onclick={onToggleSvgViewMode}
+      >
+        <span class="pill-text">{svgViewMode === 'preview' ? "Image preview" : "Code diff"}</span>
+        <span class="pill-arrow">
+          <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
+            <path d="M1.5 2.75L4 5.25L6.5 2.75" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+      </button>
+    {/if}
+
+    {#if !isImagePreviewActive}
+      <button
+        type="button"
+        class="dropdown-pill"
+        id="pill-highlight-words"
+        data-tooltip={highlightWords ? "Highlight words" : "Do not highlight"}
+        onclick={onToggleHighlightWords}
+      >
+        <span class="pill-text">{highlightWords ? "Highlight words" : "Do not highlight"}</span>
+        <span class="pill-arrow">
+          <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
+            <path d="M1.5 2.75L4 5.25L6.5 2.75" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+      </button>
+    {/if}
 
     <div class="file-breadcrumb">
       <span class="file-name-main">{fileName}</span>
@@ -85,49 +112,57 @@
   </div>
 
   <div class="toolbar-right-group">
-    <div class="diff-counter-pill">
-      <span class="counter-text">{diffCount} {diffCount === 1 ? "difference" : "differences"}</span>
-      <button
-        type="button"
-        class="arrow-btn"
-        id="btn-prev-diff"
-        data-tooltip="Previous Difference"
-        data-shortcut="Shift+F7"
-        onclick={onPrevDiff}
-      >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-          <path d="M2 6.5L5 3.5L8 6.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="arrow-btn"
-        id="btn-next-diff"
-        data-tooltip="Next Difference"
-        data-shortcut="F7"
-        onclick={onNextDiff}
-      >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-          <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </button>
-    </div>
+    {#if isImagePreviewActive}
+      <div class="diff-counter-pill">
+        <span class="counter-text">Image diff</span>
+      </div>
+    {:else}
+      <div class="diff-counter-pill">
+        <span class="counter-text">{diffCount} {diffCount === 1 ? "difference" : "differences"}</span>
+        <button
+          type="button"
+          class="arrow-btn"
+          id="btn-prev-diff"
+          data-tooltip="Previous Difference"
+          data-shortcut="Shift+F7"
+          onclick={onPrevDiff}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+            <path d="M2 6.5L5 3.5L8 6.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="arrow-btn"
+          id="btn-next-diff"
+          data-tooltip="Next Difference"
+          data-shortcut="F7"
+          onclick={onNextDiff}
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+            <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+    {/if}
 
     <div class="toolbar-divider"></div>
 
     {#if !readOnly}
-      <button
-        type="button"
-        class="icon-tool-btn"
-        id="btn-tick-all"
-        data-tooltip="Tick All Differences in File"
-        title="Tick All Differences in File"
-        onclick={onTickAll}
-      >
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-          <path fill-rule="evenodd" clip-rule="evenodd" d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z"/>
-        </svg>
-      </button>
+      {#if !isImagePreviewActive}
+        <button
+          type="button"
+          class="icon-tool-btn"
+          id="btn-tick-all"
+          data-tooltip="Tick All Differences in File"
+          title="Tick All Differences in File"
+          onclick={onTickAll}
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z"/>
+          </svg>
+        </button>
+      {/if}
 
       <label class="current-version-label" data-tooltip="Stage / Unstage entire file">
         <span class="studio-chk-wrap">

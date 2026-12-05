@@ -10,6 +10,14 @@
 // 1. Commit Review Panel (Side-by-side / Unified Diff)
 // ============================================================================
 
+export interface ImageDiffData {
+  kind: 'binary' | 'svg';
+  baseDataUri?: string;
+  currentDataUri?: string;
+  baseSize?: number;
+  currentSize?: number;
+}
+
 export interface FileDiffPayload {
   path: string;
   filePath?: string;
@@ -19,6 +27,7 @@ export interface FileDiffPayload {
   stagedDiff?: string;
   baseContent: string;
   currentContent: string;
+  imageDiff?: ImageDiffData;
   filesList: string[];
   currentFileIndex: number;
   highlightWords?: boolean;
@@ -270,7 +279,7 @@ export type GraphToExtensionMessage =
   | { type: 'refresh' }
   | { type: 'refreshBranches' }
   | { type: 'selectCommit'; payload: string }
-  | { type: 'openDiff'; payload: { hash: string; file: any } }
+  | { type: 'openDiff'; payload: { hash: string; file: any; files?: string[] } }
   | { type: 'openReviewInCenter'; payload: string | { filePath: string } }
   | { type: 'loadMore' }
   | { type: 'filter'; payload: GraphFilterOptions }

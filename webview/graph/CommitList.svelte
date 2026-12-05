@@ -1054,17 +1054,22 @@
         ></div>
       </div>
     {/if}
-    <div class="th-cell th-description">
+    <div
+      class="th-cell th-graph"
+      style="width: {effectiveGraphWidth}px; min-width: {effectiveGraphWidth}px; max-width: {effectiveGraphWidth}px;"
+    >
+      <span class="th-title">Graph</span>
       <div
-        class="graph-col-resizer"
-        style="left: {effectiveGraphWidth}px;"
+        class="col-resizer"
         role="separator"
         tabindex="-1"
         title="Drag to resize graph width, double-click to reset"
         onmousedown={startGraphResize}
         ondblclick={resetGraphWidth}
       ></div>
-      <span class="th-title" style="padding-left: {effectiveGraphWidth + 6}px;">Description</span>
+    </div>
+    <div class="th-cell th-description">
+      <span class="th-title">Description</span>
     </div>
   </div>
 

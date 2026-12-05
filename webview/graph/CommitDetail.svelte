@@ -1,5 +1,6 @@
 <script lang="ts">
   import { postMessage } from '$shared/vscodeApi';
+  import { getFileIcon } from '$shared/fileIcons';
 
   interface CommitInfo {
     hash: string;
@@ -72,6 +73,7 @@
     if (h !== lastCommitHash) {
       lastCommitHash = h;
       showBranches = false;
+      collapsedFolders = {};
     }
   });
 
@@ -86,7 +88,8 @@
     if (!commit) return;
     postMessage('openDiff', {
       hash: commit.hash,
-      file: { path: file.path, status: file.status, oldPath: file.oldPath }
+      file: { path: file.path, status: file.status, oldPath: file.oldPath },
+      files: files.map((f) => f.path),
     });
   }
 
@@ -111,14 +114,51 @@
     }
   }
 
-  function fileName(path: string): string {
-    return path.split('/').pop() || path;
+  interface FileTreeNode {
+    name: string;
+    fullPath: string;
+    folders: Record<string, FileTreeNode>;
+    files: Array<FileChange & { leafName: string }>;
   }
 
-  function dirName(path: string): string {
-    const parts = path.split('/');
-    if (parts.length <= 1) return '';
-    return parts.slice(0, -1).join('/') + '/';
+  let collapsedFolders = $state<Record<string, boolean>>({});
+
+  function createFileTreeNode(name = '', fullPath = ''): FileTreeNode {
+    return { name, fullPath, folders: {}, files: [] };
+  }
+
+  function insertFileIntoTree(root: FileTreeNode, file: FileChange) {
+    const parts = file.path.split('/').filter(Boolean);
+    if (parts.length === 0) {
+      root.files.push({ ...file, leafName: file.path });
+      return;
+    }
+    let current = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i];
+      if (!current.folders[part]) {
+        const nextPath = current.fullPath ? current.fullPath + '/' + part : part;
+        current.folders[part] = createFileTreeNode(part, nextPath);
+      }
+      current = current.folders[part];
+    }
+    const leafName = parts[parts.length - 1];
+    current.files.push({ ...file, leafName });
+  }
+
+  const fileTreeRoot = $derived.by(() => {
+    const root = createFileTreeNode();
+    for (const f of files) {
+      insertFileIntoTree(root, f);
+    }
+    return root;
+  });
+
+  function toggleFolder(fullPath: string) {
+    collapsedFolders = {
+      ...collapsedFolders,
+      [fullPath]: !(collapsedFolders[fullPath] ?? false),
+    };
   }
 
   function formatIntelliJDate(iso: string): string {
@@ -164,17 +204,9 @@
         <div class="loading-files">Loading...</div>
       {:else}
         <div class="files-list">
-          {#each files as file}
-            <button class="file-row" type="button" onclick={() => handleFileClick(file)}>
-              <span class={`file-status ${statusClass(file.status)}`} title={statusLabel(file.status)}>
-                {file.status}
-              </span>
-              <span class="file-path" title={file.path}>
-                <span class="file-dir">{dirName(file.path)}</span>
-                <span class="file-name">{fileName(file.path)}</span>
-              </span>
-            </button>
-          {/each}
+          <div class="files-tree-inner">
+            {@render renderFileTreeLevel(fileTreeRoot)}
+          </div>
         </div>
       {/if}
     </div>
@@ -287,6 +319,79 @@
   </div>
 {/if}
 
+{#snippet renderFileTreeLevel(node: FileTreeNode)}
+  {@const allFolderKeys = Object.keys(node.folders).sort((a, b) => a.localeCompare(b))}
+  {@const hasSiblingFolders = allFolderKeys.length > 0}
+  {@const sortedFiles = [...node.files].sort((a, b) => a.leafName.localeCompare(b.leafName))}
+
+  {#each allFolderKeys as fk}
+    {@render renderFileFolderItem(node.folders[fk], fk)}
+  {/each}
+
+  {#each sortedFiles as file}
+    {@render renderFileItem(file, hasSiblingFolders)}
+  {/each}
+{/snippet}
+
+{#snippet renderFileItem(file: FileChange & { leafName: string }, hasSiblingFolders: boolean)}
+  <button
+    type="button"
+    class="tree-item file-tree-item"
+    title={`${statusLabel(file.status)}: ${file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}`}
+    onclick={() => handleFileClick(file)}
+  >
+    {#if hasSiblingFolders}
+      <span class="arrow spacer" style="visibility:hidden;pointer-events:none;width:16px;height:16px;min-width:16px;display:inline-flex;flex-shrink:0;"></span>
+    {/if}
+    <span class="file-icon">{@html getFileIcon(file.leafName)}</span>
+    <span class={`file-tree-name ${statusClass(file.status)}`}>{file.leafName}</span>
+  </button>
+{/snippet}
+
+{#snippet renderFileFolderItem(subNode: FileTreeNode, fk: string)}
+  {@const isCollapsed = collapsedFolders[subNode.fullPath] ?? false}
+  <div class="tree-folder">
+    <div
+      class="tree-folder-header"
+      role="button"
+      tabindex="0"
+      onclick={() => toggleFolder(subNode.fullPath)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleFolder(subNode.fullPath);
+        }
+      }}
+    >
+      <span class="arrow">
+        {#if isCollapsed}
+          <svg class="tree-arrow-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block;">
+            <path d="M6 3.5L10.5 8L6 12.5"/>
+          </svg>
+        {:else}
+          <svg class="tree-arrow-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block;">
+            <path d="M3.5 6L8 10.5L12.5 6"/>
+          </svg>
+        {/if}
+      </span>
+
+      <span class="tree-item-icon">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:block;">
+          <path d="M8.10584 4.34613L8.25344 4.5H8.46667H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.9529 13.932 13.5 13.3667 13.5H2.63333C2.06804 13.5 1.5 12.9529 1.5 12.1333V3.86667C1.5 3.04707 2.06804 2.5 2.63333 2.5H6.1217C6.25792 2.5 6.38824 2.55557 6.48253 2.65387L8.10584 4.34613Z" fill="#43454A" stroke="#FFFFFF" stroke-width="1.1"/>
+        </svg>
+      </span>
+
+      <span class="file-folder-name" title={subNode.fullPath}>{fk}</span>
+    </div>
+
+    {#if !isCollapsed}
+      <div class="tree-folder-body">
+        {@render renderFileTreeLevel(subNode)}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <style>
   .detail {
     height: 100%;
@@ -317,10 +422,17 @@
   .files-list {
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
-    padding: 0 8px 6px 12px;
-    display: flex;
-    flex-direction: column;
+    overflow: auto;
+    padding: 2px 4px 6px 4px;
+    font-size: 0.9em;
+  }
+  .files-tree-inner {
+    min-width: 100%;
+    width: max-content;
+  }
+  .files-list :global(.tree-folder-header),
+  .files-list :global(.tree-item) {
+    overflow: visible;
   }
   .detail-section-splitter {
     height: 5px;
@@ -345,42 +457,33 @@
     height: 2px;
     top: 1.5px;
   }
-  .file-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 4px;
-    cursor: pointer;
-    border-radius: 3px;
+  .file-tree-item {
     background: none;
     border: none;
-    color: inherit;
     font: inherit;
     text-align: left;
-    width: 100%;
+    min-width: calc(100% - 8px);
+    width: max-content;
   }
-  .file-row:hover {
-    background: var(--vscode-list-hoverBackground);
-  }
-  .file-status {
+  .file-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
     width: 16px;
-    text-align: center;
-    font-weight: 600;
-    font-size: 0.85em;
+    height: 16px;
   }
   .status-added { color: #73c991; }
-  .status-modified { color: #e2c08d; }
-  .status-deleted { color: #c74e39; }
+  .status-modified { color: #589df6; }
+  .status-deleted { color: #e06c75; }
   .status-renamed { color: #569cd6; }
-  .file-path {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .file-tree-name,
+  .file-folder-name {
     white-space: nowrap;
-    font-size: 0.9em;
   }
-  .file-dir { color: var(--vscode-descriptionForeground); }
-  .file-name { color: var(--vscode-foreground); }
+  .file-folder-name {
+    color: var(--vscode-foreground);
+  }
 
   .commit-info-section {
     flex: 1;

@@ -167,12 +167,11 @@ html, body {
   overflow-y: scroll;
   overflow-x: hidden;
   padding: 4px 0;
-  scrollbar-color: rgb(70, 62, 62) transparent !important;
 }
 
 .branch-tree-content::-webkit-scrollbar {
-  width: 8px !important;
-  height: 8px !important;
+  width: 6px !important;
+  height: 6px !important;
   background: transparent !important;
   background-color: transparent !important;
 }
@@ -187,8 +186,8 @@ html, body {
 }
 
 .branch-tree-content::-webkit-scrollbar-thumb {
-  background: rgb(70, 62, 62) !important;
-  background-color: rgb(70, 62, 62) !important;
+  background: color-mix(in srgb, var(--vscode-foreground) 18%, transparent) !important;
+  background-color: color-mix(in srgb, var(--vscode-foreground) 18%, transparent) !important;
   border-radius: 4px !important;
   border: none !important;
 }
@@ -492,7 +491,6 @@ html, body {
   padding: 32px 16px;
   text-align: center;
   color: var(--vscode-foreground);
-  scrollbar-color: rgb(70, 62, 62) transparent !important;
 }
 
 .no-git-container::-webkit-scrollbar {
@@ -502,7 +500,7 @@ html, body {
 }
 
 .no-git-container::-webkit-scrollbar-thumb {
-  background: rgb(70, 62, 62) !important;
+  background: color-mix(in srgb, var(--vscode-foreground) 18%, transparent) !important;
   border-radius: 4px !important;
 }
 
@@ -590,8 +588,6 @@ html, body {
   font-size: 12px;
   user-select: none;
   color: var(--vscode-menu-foreground, #dfe1e5);
-  scrollbar-width: thin;
-  scrollbar-color: rgb(70, 62, 62) transparent;
 }
 
 .branch-context-menu::-webkit-scrollbar,

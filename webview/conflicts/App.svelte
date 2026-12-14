@@ -285,7 +285,7 @@
 
   .file-name {
     font-weight: 500;
-    color: #e06c75;
+    color: var(--vscode-gitDecoration-deletedResourceForeground, #e06c75);
     flex-shrink: 0;
   }
 
@@ -404,8 +404,8 @@
   }
  
   .as-btn-primary {
-    background: #3574f0;
-    color: #ffffff;
+    background: var(--vscode-button-background, #3574f0);
+    color: var(--vscode-button-foreground, #ffffff);
     border: none;
     border-radius: 4px;
     padding: 7px 14px;

@@ -1646,11 +1646,11 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: #57ab5a;
+    color: var(--vscode-testing-iconPassed, #57ab5a);
   }
   .gpg-verified-icon {
     display: block;
-    color: #57ab5a;
+    color: var(--vscode-testing-iconPassed, #57ab5a);
   }
   .graph-spacer {
     display: inline-block;
@@ -1852,13 +1852,13 @@
     background: var(--vscode-button-secondaryHoverBackground, #35373c);
   }
   :global(.as-dialog-btn-primary) {
-    background: #3574f0;
-    color: #ffffff;
-    border: 1px solid #3574f0;
+    background: var(--vscode-button-background, #3574f0);
+    color: var(--vscode-button-foreground, #ffffff);
+    border: 1px solid var(--vscode-button-background, #3574f0);
   }
   :global(.as-dialog-btn-primary:hover) {
-    background: #3068d9;
-    border-color: #3068d9;
+    background: var(--vscode-button-hoverBackground, #3068d9);
+    border-color: var(--vscode-button-hoverBackground, #3068d9);
   }
   .marquee-selection-box {
     position: absolute;

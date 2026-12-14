@@ -703,7 +703,7 @@
                 {#each noGitData.subRepos as r}
                   <button
                     class="no-git-btn primary"
-                    style="display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 16px;border-radius:4px;background:#2e436e;color:#ffffff;border:1px solid #3e5b94;font-size:12px;font-weight:500;cursor:pointer;width:100%;flex-shrink:0;"
+                    style="display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 16px;border-radius:4px;background:var(--vscode-button-background, #2e436e);color:var(--vscode-button-foreground, #ffffff);border:1px solid var(--vscode-button-border, transparent);font-size:12px;font-weight:500;cursor:pointer;width:100%;flex-shrink:0;"
                     onclick={() => {
                       (window as any).__IS_SUB_REPO__ = true;
                       noGitData = null;

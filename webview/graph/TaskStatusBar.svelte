@@ -122,17 +122,17 @@
                 <div class="task-spinner" title="Running..."></div>
               {:else if task.status === "completed"}
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" class="status-icon success" title="Completed">
-                  <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="#73c991" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M3.5 8.5L6.5 11.5L12.5 4.5" style="stroke:var(--vscode-testing-iconPassed, #73c991)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
               {:else if task.status === "failed"}
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" class="status-icon failed" title="Failed">
-                  <circle cx="8" cy="8" r="6.5" stroke="#f14c4c" stroke-width="1.3"/>
-                  <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke="#f14c4c" stroke-width="1.3" stroke-linecap="round"/>
+                  <circle cx="8" cy="8" r="6.5" style="stroke:var(--vscode-errorForeground, #f14c4c)" stroke-width="1.3"/>
+                  <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" style="stroke:var(--vscode-errorForeground, #f14c4c)" stroke-width="1.3" stroke-linecap="round"/>
                 </svg>
               {:else if task.status === "cancelled"}
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" class="status-icon cancelled" title="Stopped">
-                  <circle cx="8" cy="8" r="6.5" stroke="#8c8c8c" stroke-width="1.3"/>
-                  <path d="M5.5 8H10.5" stroke="#8c8c8c" stroke-width="1.5" stroke-linecap="round"/>
+                  <circle cx="8" cy="8" r="6.5" style="stroke:var(--vscode-descriptionForeground)" stroke-width="1.3"/>
+                  <path d="M5.5 8H10.5" style="stroke:var(--vscode-descriptionForeground)" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
               {/if}
             </div>
@@ -208,17 +208,17 @@
             <div class="task-spinner mini" title="Running..."></div>
           {:else if primaryTask.status === "completed"}
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" class="status-icon success">
-              <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="#73c991" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M3.5 8.5L6.5 11.5L12.5 4.5" style="stroke:var(--vscode-testing-iconPassed, #73c991)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           {:else if primaryTask.status === "failed"}
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" class="status-icon failed">
-              <circle cx="8" cy="8" r="6" stroke="#f14c4c" stroke-width="1.3"/>
-              <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke="#f14c4c" stroke-width="1.3" stroke-linecap="round"/>
+              <circle cx="8" cy="8" r="6" style="stroke:var(--vscode-errorForeground, #f14c4c)" stroke-width="1.3"/>
+              <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" style="stroke:var(--vscode-errorForeground, #f14c4c)" stroke-width="1.3" stroke-linecap="round"/>
             </svg>
           {:else}
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" class="status-icon cancelled">
-              <circle cx="8" cy="8" r="6" stroke="#8c8c8c" stroke-width="1.3"/>
-              <path d="M5.5 8H10.5" stroke="#8c8c8c" stroke-width="1.5" stroke-linecap="round"/>
+              <circle cx="8" cy="8" r="6" style="stroke:var(--vscode-descriptionForeground)" stroke-width="1.3"/>
+              <path d="M5.5 8H10.5" style="stroke:var(--vscode-descriptionForeground)" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
           {/if}
 
@@ -400,7 +400,7 @@
 
   .status-bar-stop-btn:hover {
     background: rgba(247, 84, 100, 0.18);
-    color: #f75464;
+    color: var(--vscode-errorForeground, #f75464);
   }
 
   .status-bar-stop-btn.dismiss:hover {
@@ -630,7 +630,7 @@
 
   .task-stop-btn:hover {
     background: rgba(247, 84, 100, 0.18);
-    color: #f75464;
+    color: var(--vscode-errorForeground, #f75464);
   }
 
   .task-dismiss-btn {

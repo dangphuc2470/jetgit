@@ -544,14 +544,10 @@
     width: 16px;
     height: 16px;
   }
-  .status-added { color: #73c991; }
-  .status-modified { color: #589df6; }
-  .status-deleted { color: #e06c75; }
-  .status-renamed { color: #569cd6; }
-  :global(body.vscode-light) .status-added { color: #2e7d32; }
-  :global(body.vscode-light) .status-modified { color: #2058c4; }
-  :global(body.vscode-light) .status-deleted { color: #b3261e; }
-  :global(body.vscode-light) .status-renamed { color: #2058c4; }
+  .status-added { color: var(--vscode-gitDecoration-addedResourceForeground, #73c991); }
+  .status-modified { color: var(--vscode-gitDecoration-modifiedResourceForeground, #589df6); }
+  .status-deleted { color: var(--vscode-gitDecoration-deletedResourceForeground, #e06c75); }
+  .status-renamed { color: var(--vscode-gitDecoration-renamedResourceForeground, #569cd6); }
   .file-tree-name,
   .file-folder-name {
     white-space: nowrap;

@@ -195,7 +195,7 @@ export function openCreateBranchDialog(startPoint?: string): void {
     </div>
     <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-cb-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
-      <button class="as-dialog-btn" id="as-cb-create" style="background:#3574f0;color:#ffffff;border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
+      <button class="as-dialog-btn" id="as-cb-create" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
     </div>
   `;
 
@@ -298,7 +298,7 @@ export function openRenameBranchDialog(oldName: string): void {
     </div>
     <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-rb-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
-      <button class="as-dialog-btn" id="as-rb-ok" style="background:#3574f0;color:#ffffff;border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Rename</button>
+      <button class="as-dialog-btn" id="as-rb-ok" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Rename</button>
     </div>
   `;
 
@@ -386,7 +386,7 @@ export function openCreateTagDialog(hash?: string): void {
     </div>
     <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-tag-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
-      <button class="as-dialog-btn" id="as-tag-ok" style="background:#3574f0;color:#ffffff;border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
+      <button class="as-dialog-btn" id="as-tag-ok" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
     </div>
   `;
 
@@ -533,7 +533,7 @@ export function openCheckoutBranchDialog(
 
     <div style="padding:10px 20px 14px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
       <button class="as-dialog-btn" id="as-co-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 18px;font-size:12.5px;cursor:pointer;">Cancel</button>
-      <button class="as-dialog-btn" id="as-co-submit" style="background:#3574f0;color:#ffffff;border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;transition:all 0.15s ease;">Checkout</button>
+      <button class="as-dialog-btn" id="as-co-submit" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;transition:all 0.15s ease;">Checkout</button>
     </div>
   `;
 
@@ -736,7 +736,7 @@ if (typeof window !== 'undefined') {
       </div>
       <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
         <button class="as-dialog-btn" id="as-auth-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
-        <button class="as-dialog-btn" id="as-auth-submit" style="background:#3574f0;color:#ffffff;border:none;border-radius:4px;padding:6px 22px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+        <button class="as-dialog-btn" id="as-auth-submit" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 22px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
           <span id="as-auth-spinner" style="display:none;width:12px;height:12px;border:2px solid var(--vscode-button-foreground,#fff);border-top-color:transparent;border-radius:50%;animation:asAuthSpin 0.7s linear infinite;"></span>
           <span id="as-auth-btn-text">Log In</span>
         </button>
@@ -789,7 +789,7 @@ if (typeof window !== 'undefined') {
     btnCancel.onmouseenter = () => { btnCancel.style.background = "var(--vscode-button-secondaryHoverBackground, #35383d)"; };
     btnCancel.onmouseleave = () => { btnCancel.style.background = "var(--vscode-button-secondaryBackground, #2b2d30)"; };
     btnSubmit.onmouseenter = () => { btnSubmit.style.background = "var(--vscode-button-hoverBackground, #4682f7)"; };
-    btnSubmit.onmouseleave = () => { btnSubmit.style.background = "#3574f0"; };
+    btnSubmit.onmouseleave = () => { btnSubmit.style.background = "var(--vscode-button-background, #3574f0)"; };
 
     tabToken.onclick = () => {
       currentAuthMode = "token";
@@ -940,13 +940,13 @@ if (typeof window !== 'undefined') {
             <span style="font-weight:600;white-space:nowrap;">${escapePushHtml(pushInfo.currentBranch)}</span>
             <span style="opacity:0.7;margin:0 2px;">&rarr;</span>
             <div style="display:inline-flex;align-items:center;gap:2px;position:relative;">
-              <span id="push-remote-label" title="Click to change remote" style="color:var(--vscode-button-foreground,#ffffff);font-weight:600;cursor:pointer;border-bottom:1px dashed rgba(255,255,255,0.6);">${escapePushHtml(currentRemote)}</span>
+              <span id="push-remote-label" title="Click to change remote" style="color:var(--vscode-button-foreground,#ffffff);font-weight:600;cursor:pointer;border-bottom:1px dashed color-mix(in srgb, currentColor 60%, transparent);">${escapePushHtml(currentRemote)}</span>
               <div id="push-remote-dropdown" style="display:none;position:absolute;top:22px;left:0;background:var(--vscode-dropdown-background,var(--vscode-editorWidget-background,#2b2d30));border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,var(--vscode-panel-border)));border-radius:4px;box-shadow:0 8px 24px var(--vscode-widget-shadow, rgba(0,0,0,0.8));z-index:200;min-width:110px;padding:4px 0;"></div>
             </div>
             <span style="opacity:0.7;margin:0 2px;">:</span>
-            <span id="push-target-branch-display" title="Click to edit remote branch name" style="color:var(--vscode-textLink-activeForeground,#d0e3ff);text-decoration:underline;cursor:pointer;font-weight:500;white-space:nowrap;padding:1px 4px;border-radius:3px;">${escapePushHtml(currentTargetBranch)}</span>
+            <span id="push-target-branch-display" title="Click to edit remote branch name" style="color:inherit;text-decoration:underline;cursor:pointer;font-weight:500;white-space:nowrap;padding:1px 4px;border-radius:3px;">${escapePushHtml(currentTargetBranch)}</span>
             <input id="push-target-branch-input" type="text" value="${escapeAttr(currentTargetBranch)}" style="display:none;background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#ffffff);border:1.5px solid var(--vscode-focusBorder,#3574f0);border-radius:3px;padding:2px 6px;font-size:12px;font-family:inherit;outline:none;width:150px;">
-            <span id="push-new-badge" style="background:rgba(255,255,255,0.22);color:#ffffff;font-size:10.5px;padding:1px 5px;border-radius:3px;margin-left:auto;white-space:nowrap;${pushInfo.isNew ? '' : 'display:none;'}">New</span>
+            <span id="push-new-badge" style="background:color-mix(in srgb, currentColor 22%, transparent);color:inherit;font-size:10.5px;padding:1px 5px;border-radius:3px;margin-left:auto;white-space:nowrap;${pushInfo.isNew ? '' : 'display:none;'}">New</span>
           </div>
           <div id="push-commits-container" style="flex:1;overflow-y:auto;padding:4px 0;">
           </div>
@@ -985,8 +985,8 @@ if (typeof window !== 'undefined') {
         <div style="display:flex;align-items:center;gap:10px;position:relative;">
           <button id="btn-push-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
           <div style="display:inline-flex;border-radius:4px;overflow:hidden;box-shadow:0 2px 6px var(--vscode-widget-shadow, rgba(0,0,0,0.3));">
-            <button id="btn-push-submit" style="background:#3574f0;color:#ffffff;border:none;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Push</button>
-            <button id="btn-push-menu-trigger" style="background:#3574f0;color:#ffffff;border:none;border-left:1px solid rgba(255,255,255,0.25);padding:6px 8px;font-size:11px;cursor:pointer;" title="Push Options">▼</button>
+            <button id="btn-push-submit" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Push</button>
+            <button id="btn-push-menu-trigger" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-left:1px solid rgba(255,255,255,0.25);padding:6px 8px;font-size:11px;cursor:pointer;" title="Push Options">▼</button>
           </div>
           <div id="push-dropdown-menu" style="display:none;position:absolute;bottom:36px;right:0;background:var(--vscode-dropdown-background,var(--vscode-editorWidget-background,#2b2d30));border:1px solid var(--vscode-dropdown-border,var(--vscode-widget-border,var(--vscode-panel-border)));border-radius:4px;box-shadow:0 8px 24px var(--vscode-widget-shadow, rgba(0,0,0,0.7));padding:4px 0;z-index:100;min-width:180px;">
             <div id="btn-force-push-opt" style="padding:6px 14px;font-size:12.5px;color:var(--vscode-editor-foreground,#dfe1e5);cursor:pointer;">Force Push (no-verify)...</div>
@@ -1148,11 +1148,11 @@ if (typeof window !== 'undefined') {
         fList.forEach(file => {
           let statusBadge = '';
           if (file.status === 'M') {
-            statusBadge = '<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid #499c54;border-radius:2px;font-size:9.5px;color:#499c54;font-weight:bold;margin-right:2px;">M</span>';
+            statusBadge = '<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid currentColor;border-radius:2px;font-size:9.5px;color:var(--vscode-gitDecoration-modifiedResourceForeground, #499c54);font-weight:bold;margin-right:2px;">M</span>';
           } else if (file.status === 'A') {
-            statusBadge = '<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid #62b543;border-radius:2px;font-size:9.5px;color:#62b543;font-weight:bold;margin-right:2px;">A</span>';
+            statusBadge = '<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid currentColor;border-radius:2px;font-size:9.5px;color:var(--vscode-gitDecoration-addedResourceForeground, #62b543);font-weight:bold;margin-right:2px;">A</span>';
           } else if (file.status === 'D') {
-            statusBadge = '<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid #e05555;border-radius:2px;font-size:9.5px;color:#e05555;font-weight:bold;margin-right:2px;">D</span>';
+            statusBadge = '<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid currentColor;border-radius:2px;font-size:9.5px;color:var(--vscode-gitDecoration-deletedResourceForeground, #e05555);font-weight:bold;margin-right:2px;">D</span>';
           }
           html += `
             <div class="as-push-file-item" data-path="${escapePushHtml(file.path)}" style="display:flex;align-items:center;gap:6px;padding:3px 8px 3px 26px;font-size:12.5px;color:var(--vscode-foreground);cursor:pointer;user-select:none;">

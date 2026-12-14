@@ -242,7 +242,7 @@
       />
       <span class="tree-folder-icon">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-          <path d="M1.5 3.5C1.5 2.67157 2.17157 2 3 2H6.08579C6.48362 2 6.86514 2.15804 7.14645 2.43934L8.70711 4H13C13.8284 4 14.5 4.67157 14.5 5.5V12.5C14.5 13.3284 13.8284 14 13 14H3C2.17157 14 1.5 13.3284 1.5 12.5V3.5Z" stroke="#8C8C8C" stroke-width="1.2" fill="none"/>
+          <path d="M1.5 3.5C1.5 2.67157 2.17157 2 3 2H6.08579C6.48362 2 6.86514 2.15804 7.14645 2.43934L8.70711 4H13C13.8284 4 14.5 4.67157 14.5 5.5V12.5C14.5 13.3284 13.8284 14 13 14H3C2.17157 14 1.5 13.3284 1.5 12.5V3.5Z" style="stroke:var(--vscode-descriptionForeground)" stroke-width="1.2" fill="none"/>
         </svg>
       </span>
       <span class="tree-folder-name">{node.name}</span>
@@ -301,7 +301,7 @@
             />
             <span class="tree-folder-icon repo-icon">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <path d="M1.5 3.5C1.5 2.67157 2.17157 2 3 2H6.08579C6.48362 2 6.86514 2.15804 7.14645 2.43934L8.70711 4H13C13.8284 4 14.5 4.67157 14.5 5.5V12.5C14.5 13.3284 13.8284 14 13 14H3C2.17157 14 1.5 13.3284 1.5 12.5V3.5Z" stroke="#8C8C8C" stroke-width="1.2" fill="none"/>
+                <path d="M1.5 3.5C1.5 2.67157 2.17157 2 3 2H6.08579C6.48362 2 6.86514 2.15804 7.14645 2.43934L8.70711 4H13C13.8284 4 14.5 4.67157 14.5 5.5V12.5C14.5 13.3284 13.8284 14 13 14H3C2.17157 14 1.5 13.3284 1.5 12.5V3.5Z" style="stroke:var(--vscode-descriptionForeground)" stroke-width="1.2" fill="none"/>
               </svg>
             </span>
             <span class="tree-folder-name repo-name">{rg.name}</span>

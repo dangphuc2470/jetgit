@@ -1153,7 +1153,7 @@
     padding: 1px 6px;
     border-radius: 3px;
     background: rgba(53, 116, 240, 0.18);
-    color: #58a6ff;
+    color: var(--vscode-textLink-foreground, #58a6ff);
     border: 1px solid rgba(53, 116, 240, 0.35);
   }
 
@@ -1320,9 +1320,9 @@
     transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.12s ease;
   }
   .block-btn:hover {
-    background: #3574f0;
-    border-color: #3574f0;
-    color: #ffffff;
+    background: var(--vscode-button-background, #3574f0);
+    border-color: var(--vscode-button-background, #3574f0);
+    color: var(--vscode-button-foreground, #ffffff);
     transform: scale(1.12);
   }
   .block-btn.btn-ignore {
@@ -1351,12 +1351,12 @@
     transform: scale(1.12);
   }
   .block-btn.append-mode {
-    border-color: #3574f0;
-    color: #58a6ff;
+    border-color: var(--vscode-button-background, #3574f0);
+    color: var(--vscode-textLink-foreground, #58a6ff);
   }
   .block-btn.append-mode:hover {
-    background: #3574f0;
-    color: #ffffff;
+    background: var(--vscode-button-background, #3574f0);
+    color: var(--vscode-button-foreground, #ffffff);
   }
 
   .line-conflict {

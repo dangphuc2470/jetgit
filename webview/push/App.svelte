@@ -648,12 +648,12 @@
     color: inherit;
     font-weight: 600;
     cursor: pointer;
-    border-bottom: 1px dashed color-mix(in srgb, var(--vscode-foreground) 70%, transparent);
+    border-bottom: 1px dashed color-mix(in srgb, currentColor 70%, transparent);
     padding: 0 2px;
   }
 
   .target-branch-display {
-    color: #d0e3ff;
+    color: inherit;
     text-decoration: underline;
     cursor: pointer;
     font-weight: 500;
@@ -674,8 +674,8 @@
   }
 
   .new-badge {
-    background: color-mix(in srgb, var(--vscode-foreground) 22%, transparent);
-    color: var(--vscode-foreground);
+    background: color-mix(in srgb, currentColor 22%, transparent);
+    color: inherit;
     font-size: 10.5px;
     padding: 1px 5px;
     border-radius: 3px;
@@ -823,17 +823,17 @@
 
   .status-m {
     border: 1px solid #499c54;
-    color: #499c54;
+    color: var(--vscode-gitDecoration-modifiedResourceForeground, #499c54);
   }
 
   .status-a {
     border: 1px solid #62b543;
-    color: #62b543;
+    color: var(--vscode-gitDecoration-addedResourceForeground, #62b543);
   }
 
   .status-d {
     border: 1px solid #e05555;
-    color: #e05555;
+    color: var(--vscode-gitDecoration-deletedResourceForeground, #e05555);
   }
 
   .file-icon {
@@ -931,8 +931,8 @@
   }
 
   .as-btn-primary {
-    background: #3574f0;
-    color: #ffffff;
+    background: var(--vscode-button-background, #3574f0);
+    color: var(--vscode-button-foreground, #ffffff);
     border: none;
     padding: 6px 18px;
     font-size: 12.5px;

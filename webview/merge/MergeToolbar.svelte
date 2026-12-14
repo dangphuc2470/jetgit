@@ -118,7 +118,7 @@
   }
   .status-counter.all-resolved {
     background: rgba(46, 160, 67, 0.18);
-    color: #3fb950;
+    color: var(--vscode-testing-iconPassed, #3fb950);
     border: 1px solid rgba(46, 160, 67, 0.35);
   }
   .file-path-title {
@@ -144,12 +144,12 @@
     flex-shrink: 0;
   }
   .action-btn.btn-apply {
-    background: #3574f0;
-    color: #ffffff;
-    border: 1px solid #3574f0;
+    background: var(--vscode-button-background, #3574f0);
+    color: var(--vscode-button-foreground, #ffffff);
+    border: 1px solid var(--vscode-button-background, #3574f0);
   }
   .action-btn.btn-apply:hover {
-    background: #3068d9;
+    background: var(--vscode-button-hoverBackground, #3068d9);
   }
   .action-btn.btn-cancel {
     background: transparent;

@@ -415,7 +415,7 @@
 
       <span class="tree-item-icon">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:block;">
-          <path d="M8.10584 4.34613L8.25344 4.5H8.46667H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.9529 13.932 13.5 13.3667 13.5H2.63333C2.06804 13.5 1.5 12.9529 1.5 12.1333V3.86667C1.5 3.04707 2.06804 2.5 2.63333 2.5H6.1217C6.25792 2.5 6.38824 2.55557 6.48253 2.65387L8.10584 4.34613Z" fill="#43454A" stroke="#FFFFFF" stroke-width="1.1"/>
+          <path d="M8.10584 4.34613L8.25344 4.5H8.46667H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.9529 13.932 13.5 13.3667 13.5H2.63333C2.06804 13.5 1.5 12.9529 1.5 12.1333V3.86667C1.5 3.04707 2.06804 2.5 2.63333 2.5H6.1217C6.25792 2.5 6.38824 2.55557 6.48253 2.65387L8.10584 4.34613Z" style="fill:color-mix(in srgb, var(--vscode-foreground) 18%, transparent);stroke:var(--vscode-foreground);" stroke-width="1.1"/>
         </svg>
       </span>
 
@@ -548,6 +548,10 @@
   .status-modified { color: #589df6; }
   .status-deleted { color: #e06c75; }
   .status-renamed { color: #569cd6; }
+  :global(body.vscode-light) .status-added { color: #2e7d32; }
+  :global(body.vscode-light) .status-modified { color: #2058c4; }
+  :global(body.vscode-light) .status-deleted { color: #b3261e; }
+  :global(body.vscode-light) .status-renamed { color: #2058c4; }
   .file-tree-name,
   .file-folder-name {
     white-space: nowrap;
@@ -577,12 +581,12 @@
   }
   .files-list::-webkit-scrollbar-thumb,
   .commit-info-section::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.18);
+    background: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
     border-radius: 3px;
   }
   .files-list::-webkit-scrollbar-thumb:hover,
   .commit-info-section::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.35);
+    background: color-mix(in srgb, var(--vscode-foreground) 35%, transparent);
   }
   .subject {
     font-weight: 600;
@@ -688,6 +692,8 @@
     background: rgba(179, 146, 240, 0.12);
     border: 1px solid rgba(179, 146, 240, 0.45);
   }
+  :global(body.vscode-light) .branch-badge.branch { color: #2e7d32; }
+  :global(body.vscode-light) .branch-badge.remote { color: #6f42c1; }
   .branch-badge-icon {
     display: inline-flex;
     align-items: center;

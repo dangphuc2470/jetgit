@@ -1137,7 +1137,7 @@
     white-space: nowrap;
   }
   .header-col.center-col {
-    color: #dfe1e5;
+    color: var(--vscode-foreground);
   }
   .header-col-gutter {
     width: 44px;
@@ -1180,7 +1180,7 @@
     height: 10px;
   }
   .editor-pane::-webkit-scrollbar-thumb {
-    background: #393b40;
+    background: var(--vscode-scrollbarSlider-background);
     border-radius: 4px;
   }
   .editor-pane::-webkit-scrollbar-corner {
@@ -1311,7 +1311,7 @@
     align-items: center;
     justify-content: center;
     background: var(--vscode-editor-background, #1e1f22);
-    border: 1px solid rgba(255, 255, 255, 0.28);
+    border: 1px solid color-mix(in srgb, var(--vscode-foreground) 28%, transparent);
     border-radius: 3px;
     color: var(--vscode-foreground, #bcbec4);
     cursor: pointer;
@@ -1346,7 +1346,7 @@
   .block-btn.btn-revert:hover {
     background: rgba(186, 68, 68, 0.28);
     border-color: rgba(186, 68, 68, 0.75);
-    color: #ffffff;
+    color: var(--vscode-foreground);
     opacity: 1;
     transform: scale(1.12);
   }

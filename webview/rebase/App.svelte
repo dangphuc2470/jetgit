@@ -482,7 +482,7 @@
   max-width: 90vw;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.5));
 }
 .modal-header {
   display: flex;
@@ -559,7 +559,7 @@
 .btn-secondary {
   background: var(--vscode-button-secondaryBackground, #2b2d30);
   color: var(--vscode-button-secondaryForeground, #dfe1e5);
-  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, #4e5157));
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, var(--vscode-panel-border)));
 }
 .btn-secondary:hover {
   background: var(--vscode-button-secondaryHoverBackground, #35373c);

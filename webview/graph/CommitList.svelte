@@ -1429,11 +1429,11 @@
     background: transparent;
   }
   .commit-list-container::-webkit-scrollbar-thumb {
-    background: rgba(255,255,255,0.18);
+    background: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
     border-radius: 3px;
   }
   .commit-list-container::-webkit-scrollbar-thumb:hover {
-    background: rgba(255,255,255,0.35);
+    background: color-mix(in srgb, var(--vscode-foreground) 35%, transparent);
   }
   .commit-list-container::-webkit-scrollbar-corner {
     background: transparent;
@@ -1600,12 +1600,12 @@
   .commit-row.selected {
     background: var(--vscode-list-activeSelectionBackground) !important;
     color: var(--vscode-list-activeSelectionForeground, #ffffff) !important;
-    box-shadow: inset 0 0 0 999px rgba(255,255,255,0.08) !important;
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--vscode-foreground) 8%, transparent) !important;
   }
   .commit-row.selected:hover {
     background: var(--vscode-list-activeSelectionBackground) !important;
     filter: brightness(1.18);
-    box-shadow: inset 0 0 0 999px rgba(255,255,255,0.14) !important;
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--vscode-foreground) 14%, transparent) !important;
   }
   .commit-row.selected .author,
   .commit-row.selected .date,
@@ -1618,7 +1618,7 @@
   .author {
     flex-shrink: 0;
     font-weight: 400;
-    color: #9aa0a6;
+    color: var(--vscode-descriptionForeground);
     font-size: 0.92em;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1626,7 +1626,7 @@
   }
   .date {
     flex-shrink: 0;
-    color: #8c8c8c;
+    color: var(--vscode-descriptionForeground);
     font-size: 0.88em;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1634,7 +1634,7 @@
   }
   .col-hash {
     flex-shrink: 0;
-    color: #8c9199;
+    color: var(--vscode-descriptionForeground);
     font-size: 0.88em;
     font-family: var(--vscode-editor-font-family, monospace);
     overflow: hidden;
@@ -1662,26 +1662,26 @@
     flex: 0 0 auto;
     min-width: max-content;
     white-space: nowrap;
-    color: #dfe1e5;
+    color: var(--vscode-foreground);
     font-size: 0.92em;
   }
   .commit-row.is-head .subject {
     font-weight: 600;
-    color: #ffffff;
+    color: var(--vscode-foreground);
   }
   :global(body.hl-my-commits) .author.is-my-commit,
   .commit-list-container.hl-my-commits .author.is-my-commit {
     font-weight: 700 !important;
-    color: #ffffff !important;
+    color: var(--vscode-foreground) !important;
   }
   :global(body.hl-merge-commits) .commit-row.is-merge .subject,
   .commit-list-container.hl-merge-commits .commit-row.is-merge .subject {
-    color: #8c8c8c !important;
+    color: var(--vscode-descriptionForeground) !important;
     font-weight: 400;
   }
   :global(body.hl-merge-commits) .commit-row.is-merge .author,
   .commit-list-container.hl-merge-commits .commit-row.is-merge .author {
-    color: #8c8c8c !important;
+    color: var(--vscode-descriptionForeground) !important;
     font-weight: 400;
   }
   :global(body.hl-merge-commits) .commit-row.selected .subject,
@@ -1692,7 +1692,7 @@
   }
   :global(body.hl-current-branch) .commit-row.is-current-branch:not(.selected),
   .commit-list-container.hl-current-branch .commit-row.is-current-branch:not(.selected) {
-    background: rgba(255,255,255,0.038) !important;
+    background: color-mix(in srgb, var(--vscode-foreground) 3.8%, transparent) !important;
     box-shadow: none !important;
   }
   :global(body.hl-current-branch) .commit-row.is-current-branch:not(.selected):hover,
@@ -1720,11 +1720,11 @@
   .context-menu {
     position: fixed;
     background: var(--vscode-menu-background, #252526);
-    border: 1px solid var(--vscode-menu-border, #454545);
+    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--vscode-panel-border)));
     border-radius: 14px;
     padding: 6px;
     z-index: 1000;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,0.3));
   }
   .context-item {
     display: block;
@@ -1758,7 +1758,7 @@
     background: var(--vscode-editorWidget-background, var(--vscode-editor-background, #1e1f22));
     border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #393b40));
     border-radius: 6px;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 12px 36px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.55));
     width: 480px;
     max-width: 92vw;
     display: flex;
@@ -1786,7 +1786,7 @@
   }
   :global(.as-dialog-close:hover) {
     opacity: 1;
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
   }
   :global(.as-dialog-body) {
     padding: 16px 20px 12px 20px;
@@ -1803,7 +1803,7 @@
   :global(.as-dialog-textarea) {
     background: var(--vscode-input-background, #1e1f22);
     color: var(--vscode-input-foreground, #dfe1e5);
-    border: 1px solid var(--vscode-input-border, #4e5157);
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
     border-radius: 4px;
     padding: 6px 10px;
     font-size: 13px;
@@ -1846,7 +1846,7 @@
   :global(.as-dialog-btn-secondary) {
     background: var(--vscode-button-secondaryBackground, #2b2d30);
     color: var(--vscode-button-secondaryForeground, #dfe1e5);
-    border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, #4e5157));
+    border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, var(--vscode-panel-border)));
   }
   :global(.as-dialog-btn-secondary:hover) {
     background: var(--vscode-button-secondaryHoverBackground, #35373c);

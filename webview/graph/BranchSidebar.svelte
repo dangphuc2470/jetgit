@@ -1211,7 +1211,7 @@
                 </svg>
               {/if}
             </span>
-            <span style="color:#ffffff;">Local</span>
+            <span style="color:var(--vscode-foreground);">Local</span>
           </div>
 
           {#if !sectionCollapseMap.Local}
@@ -1237,7 +1237,7 @@
                 </svg>
               {/if}
             </span>
-            <span style="color:#ffffff;">Remote</span>
+            <span style="color:var(--vscode-foreground);">Remote</span>
           </div>
 
           {#if !sectionCollapseMap.Remote}
@@ -1263,7 +1263,7 @@
                 </svg>
               {/if}
             </span>
-            <span style="color:#ffffff;">Tags</span>
+            <span style="color:var(--vscode-foreground);">Tags</span>
           </div>
 
           {#if !sectionCollapseMap.Tags}
@@ -1280,7 +1280,7 @@
                 >
                   <span class="arrow spacer" style="visibility:hidden;pointer-events:none;"></span>
                   <span class="tree-item-icon">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:block;color:#dfe1e5;">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:block;color:var(--vscode-foreground);">
                       <path d="M7.707 2.293L1.295 8.705C0.904 9.096 0.904 9.729 1.295 10.119L5.881 14.705C6.271 15.096 6.904 15.096 7.295 14.705L13.707 8.293C13.895 8.105 14 7.851 14 7.586V3C14 2.448 13.552 2 13 2H8.414C8.149 2 7.895 2.105 7.707 2.293Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
                       <circle cx="10.2" cy="5.8" r="1.3" stroke="currentColor" stroke-width="1.2" fill="none"/>
                     </svg>
@@ -1574,7 +1574,7 @@
       </span>
     {:else}
       <span class="tree-item-icon">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:block;color:#dfe1e5;">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:block;color:var(--vscode-foreground);">
           <circle cx="4.5" cy="4.5" r="1.8" stroke="currentColor" stroke-width="1.2" fill="none"/>
           <circle cx="10.8" cy="6.2" r="1.8" stroke="currentColor" stroke-width="1.2" fill="none"/>
           <line x1="4.5" y1="6.3" x2="4.5" y2="14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
@@ -1647,11 +1647,11 @@
 
       <span class="tree-item-icon">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" style="display:block;">
-          <path d="M8.10584 4.34613L8.25344 4.5H8.46667H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.9529 13.932 13.5 13.3667 13.5H2.63333C2.06804 13.5 1.5 12.9529 1.5 12.1333V3.86667C1.5 3.04707 2.06804 2.5 2.63333 2.5H6.1217C6.25792 2.5 6.38824 2.55557 6.48253 2.65387L8.10584 4.34613Z" fill="#43454A" stroke="#FFFFFF" stroke-width="1.1"/>
+          <path d="M8.10584 4.34613L8.25344 4.5H8.46667H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.9529 13.932 13.5 13.3667 13.5H2.63333C2.06804 13.5 1.5 12.9529 1.5 12.1333V3.86667C1.5 3.04707 2.06804 2.5 2.63333 2.5H6.1217C6.25792 2.5 6.38824 2.55557 6.48253 2.65387L8.10584 4.34613Z" style="fill:color-mix(in srgb, var(--vscode-foreground) 18%, transparent);stroke:var(--vscode-foreground);" stroke-width="1.1"/>
         </svg>
       </span>
 
-      <span class="folder-name" style="color:#ffffff;">
+      <span class="folder-name" style="color:var(--vscode-foreground);">
         {fk}
       </span>
     </div>

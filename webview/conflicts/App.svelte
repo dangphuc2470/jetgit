@@ -363,7 +363,7 @@
     align-items: center;
     gap: 6px;
     padding: 4px 8px;
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
     color: var(--vscode-descriptionForeground, #9aa0a6);
     font-size: 11.5px;
     font-weight: 600;
@@ -381,7 +381,7 @@
   .as-btn {
     background: var(--vscode-button-secondaryBackground, #2b2d30);
     color: var(--vscode-button-secondaryForeground, #dfe1e5);
-    border: 1px solid var(--vscode-button-border, #4e5157);
+    border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
     border-radius: 4px;
     padding: 7px 14px;
     font-size: 12.5px;
@@ -402,7 +402,7 @@
     opacity: 0.5;
     cursor: not-allowed;
   }
-
+ 
   .as-btn-primary {
     background: #3574f0;
     color: #ffffff;

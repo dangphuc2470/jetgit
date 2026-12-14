@@ -636,7 +636,7 @@
     color: inherit;
     font-weight: 600;
     cursor: pointer;
-    border-bottom: 1px dashed rgba(255, 255, 255, 0.7);
+    border-bottom: 1px dashed color-mix(in srgb, var(--vscode-foreground) 70%, transparent);
     padding: 0 2px;
   }
 
@@ -662,8 +662,8 @@
   }
 
   .new-badge {
-    background: rgba(255, 255, 255, 0.22);
-    color: #ffffff;
+    background: color-mix(in srgb, var(--vscode-foreground) 22%, transparent);
+    color: var(--vscode-foreground);
     font-size: 10.5px;
     padding: 1px 5px;
     border-radius: 3px;
@@ -681,7 +681,7 @@
   .as-empty-commits {
     padding: 16px;
     text-align: center;
-    color: #808080;
+    color: var(--vscode-descriptionForeground);
     font-size: 12px;
   }
 
@@ -708,7 +708,7 @@
   .commit-hash {
     font-family: monospace;
     font-size: 11.5px;
-    color: #a9b7c6;
+    color: var(--vscode-foreground);
     font-weight: 600;
     flex-shrink: 0;
   }
@@ -757,7 +757,7 @@
   .as-empty-files {
     padding: 20px;
     text-align: center;
-    color: #808080;
+    color: var(--vscode-descriptionForeground);
     font-size: 12px;
   }
 
@@ -766,17 +766,17 @@
     align-items: center;
     gap: 6px;
     padding: 3px 6px;
-    color: #9aa0a6;
+    color: var(--vscode-descriptionForeground);
     font-size: 11.5px;
     font-weight: 500;
   }
 
   .group-dir-name {
-    color: #dfe1e5;
+    color: var(--vscode-foreground);
   }
 
   .group-file-count {
-    color: #808080;
+    color: var(--vscode-descriptionForeground);
     font-size: 11px;
   }
 
@@ -872,7 +872,7 @@
   .as-select {
     background: var(--vscode-dropdown-background, #1e1f22);
     color: var(--vscode-dropdown-foreground, #dfe1e5);
-    border: 1px solid var(--vscode-dropdown-border, #4e5157);
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
     border-radius: 3px;
     padding: 3px 6px;
     font-size: 12px;
@@ -890,7 +890,7 @@
     display: inline-flex;
     border-radius: 4px;
     overflow: hidden;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 2px 6px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
   }
 
   .push-trigger {
@@ -902,7 +902,7 @@
   .as-btn {
     background: var(--vscode-button-secondaryBackground, #2b2d30);
     color: var(--vscode-button-secondaryForeground, #dfe1e5);
-    border: 1px solid var(--vscode-button-border, #4e5157);
+    border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
     border-radius: 4px;
     padding: 6px 16px;
     font-size: 12.5px;
@@ -945,9 +945,9 @@
   .as-dropdown {
     position: absolute;
     background: var(--vscode-menu-background, #2b2d30);
-    border: 1px solid var(--vscode-menu-border, #43454a);
+    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--vscode-panel-border)));
     border-radius: 4px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.6));
     z-index: 999;
     min-width: 140px;
     padding: 4px 0;
@@ -992,7 +992,7 @@
 
   .modal-dialog {
     background: var(--vscode-editor-background, #2b2d30);
-    border: 1px solid var(--vscode-widget-border, #43454a);
+    border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
     border-radius: 4px;
     width: 440px;
     max-width: 90vw;
@@ -1006,7 +1006,7 @@
     padding: 0 16px;
     display: flex;
     align-items: center;
-    border-bottom: 1px solid var(--vscode-widget-border, #393b40);
+    border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
     background: var(--vscode-sideBar-background, #212224);
   }
 
@@ -1049,7 +1049,7 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    border-top: 1px solid var(--vscode-widget-border, #393b40);
+    border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
     background: var(--vscode-sideBar-background, #212224);
   }
 

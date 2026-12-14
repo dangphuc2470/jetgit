@@ -54,7 +54,7 @@ body, html {
   justify-content: center;
   background: transparent;
   border: 1px solid transparent;
-  color: #9aa0a6;
+  color: var(--vscode-descriptionForeground);
   font-size: 11.5px;
   font-weight: 500;
   padding: 0 8px;
@@ -78,13 +78,13 @@ body, html {
 }
 
 .tab-btn:hover {
-  color: #dfe1e5;
-  background: #393b40;
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .tab-btn.active {
-  color: #ffffff;
-  background: #2b3950;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 18%, transparent);
   border: 1px solid #3574f0;
 }
 
@@ -97,7 +97,7 @@ body, html {
 .icon-btn {
   background: transparent;
   border: none;
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
   cursor: pointer;
   min-width: 26px;
   height: 24px;
@@ -110,8 +110,8 @@ body, html {
 }
 
 .icon-btn:hover {
-  background: #393b40;
-  color: #dfe1e5;
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
 }
 
 /* Conflict Header Bar (Separate dedicated line on top) */
@@ -206,7 +206,7 @@ body, html {
 .tool-btn {
   background: transparent;
   border: none;
-  color: #9aa0a6;
+  color: var(--vscode-descriptionForeground);
   padding: 4px;
   border-radius: 4px;
   cursor: pointer;
@@ -218,8 +218,8 @@ body, html {
 }
 
 .tool-btn:hover {
-  background: #393b40;
-  color: #dfe1e5;
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
 }
 
 .tool-btn.active {
@@ -246,11 +246,11 @@ body, html {
 
 .commit-right-panel {
   flex: 1.2;
-  border-left: 1px solid #393b40;
+  border-left: 1px solid var(--vscode-panel-border);
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: #1e1f22;
+  background: var(--vscode-editor-background);
   overflow: hidden;
 }
 
@@ -283,12 +283,12 @@ body, html {
 }
 
 .group-header:hover {
-  background: #2b2d30;
+  background: var(--vscode-list-hoverBackground);
 }
 
 .group-arrow {
   font-size: 8px;
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
   display: inline-block;
   transition: transform 0.12s;
   width: 10px;
@@ -302,7 +302,7 @@ body, html {
 
 .group-title {
   font-weight: 400;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -311,7 +311,7 @@ body, html {
 }
 
 .group-count {
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   font-size: 11px;
   white-space: nowrap;
   flex-shrink: 0;
@@ -334,7 +334,7 @@ body, html {
   display: flex;
   flex-direction: column;
   margin-left: 13px;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
   padding-left: 27px;
 }
 
@@ -352,7 +352,7 @@ body, html {
 }
 
 .file-item:hover {
-  background: #2b2d30;
+  background: var(--vscode-list-hoverBackground);
 }
 
 .file-item.selected {
@@ -385,7 +385,7 @@ body, html {
 
 .file-chk:hover, .group-chk:hover, .tree-chk:hover, .line-chk:hover, .hunk-chk:hover, .amend-chk:hover, #chk-amend:hover, .block-chk:hover, #chk-master-version:hover, #chk-group-dir:hover, #chk-push-tags:hover, .amend-label input[type="checkbox"]:hover, input[type="checkbox"]:hover {
   border-color: var(--vscode-focusBorder, #CED0D6);
-  background-color: rgba(255, 255, 255, 0.06) !important;
+  background-color: color-mix(in srgb, var(--vscode-foreground) 6%, transparent) !important;
 }
 
 .file-chk:checked, .group-chk:checked, .tree-chk:checked, .line-chk:checked, .hunk-chk:checked, .amend-chk:checked, #chk-amend:checked, .block-chk:checked, #chk-master-version:checked, #chk-group-dir:checked, #chk-push-tags:checked, .amend-label input[type="checkbox"]:checked, input[type="checkbox"]:checked {
@@ -423,7 +423,7 @@ body, html {
 }
 
 .file-changes-badge {
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
   font-style: italic;
   font-size: 11px;
   margin-left: 6px;
@@ -455,7 +455,7 @@ body, html {
 }
 
 .name-skipped {
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
 }
 
 .name-skipped.has-local-changes {
@@ -467,8 +467,8 @@ body, html {
   line-height: 1.2;
   padding: 1px 4px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #9aa0a6;
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+  color: var(--vscode-descriptionForeground);
   margin-left: 6px;
   flex-shrink: 0;
   user-select: none;
@@ -508,13 +508,13 @@ body, html {
 .skipped-loading-hint {
   padding: 4px 8px;
   font-size: 11px;
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   font-style: italic;
   user-select: none;
 }
 
 .file-dir {
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   font-size: 11px;
   margin-left: 4px;
   overflow: hidden;
@@ -590,7 +590,7 @@ body.resizing-h .h-splitter {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
@@ -611,7 +611,7 @@ body.resizing-h .h-splitter {
 .tool-btn-sm {
   background: transparent;
   border: none;
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
   cursor: pointer;
   padding: 3px 5px;
   border-radius: 4px;
@@ -700,7 +700,7 @@ body.resizing-h .h-splitter {
   flex: 1;
   min-height: 50px;
   background: var(--vscode-input-background, #1e1f22);
-  border: 1px solid var(--vscode-input-border, #393b40);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
   border-radius: 4px;
   color: var(--vscode-input-foreground, #dfe1e5);
   font-family: "JetBrains Mono", "JetBrains Mono NL", JetBrainsMono, Consolas, monospace;
@@ -756,9 +756,9 @@ body.resizing-h .h-splitter {
 }
 
 .btn-commit-secondary {
-  background: #2b2d30;
-  color: #dfe1e5;
-  border: 1px solid #4e5157;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
   padding: 5px 12px;
   border-radius: 4px;
   font-size: 12px;
@@ -771,8 +771,8 @@ body.resizing-h .h-splitter {
 }
 
 .btn-commit-secondary:hover {
-  background: #393b40;
-  border-color: #5c6168;
+  background: var(--vscode-button-secondaryHoverBackground);
+  border-color: var(--vscode-input-border, var(--vscode-panel-border));
 }
 
 .commit-gear-wrapper {
@@ -788,9 +788,9 @@ body.resizing-h .h-splitter {
   left: 0;
   right: 0;
   background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #2b2d30));
-  border: 1px solid var(--vscode-menu-border, var(--vscode-editorWidget-border, #393b40));
+  border: 1px solid var(--vscode-menu-border, var(--vscode-editorWidget-border, var(--vscode-panel-border)));
   border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.5)), 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
   z-index: 100;
   margin-bottom: 6px;
   max-height: 220px;
@@ -872,8 +872,8 @@ body.resizing-h .h-splitter {
 
 .diff-header-bar {
   height: 32px;
-  background: #2b2d30;
-  border-bottom: 1px solid #393b40;
+  background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background));
+  border-bottom: 1px solid var(--vscode-panel-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -893,7 +893,7 @@ body.resizing-h .h-splitter {
 
 .diff-file-name {
   font-weight: 600;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -902,7 +902,7 @@ body.resizing-h .h-splitter {
 }
 
 .diff-file-dir {
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -922,7 +922,7 @@ body.resizing-h .h-splitter {
 .diff-tool-btn {
   background: transparent;
   border: none;
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
   padding: 3px 6px;
   border-radius: 4px;
   cursor: pointer;
@@ -932,8 +932,8 @@ body.resizing-h .h-splitter {
 }
 
 .diff-tool-btn:hover {
-  background: #393b40;
-  color: #dfe1e5;
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
 }
 
 .diff-content-scroll {
@@ -941,21 +941,21 @@ body.resizing-h .h-splitter {
   overflow: auto;
   font-family: -apple-system, BlinkMacSystemFont, "JetBrains Mono", Menlo, Consolas, monospace;
   font-size: 12px;
-  background: #1e1f22;
+  background: var(--vscode-editor-background);
 }
 
 .diff-loading, .diff-empty {
   padding: 30px;
   text-align: center;
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
 }
 
 .hunk-header-bar {
-  background: #26282b;
-  border-top: 1px solid #393b40;
-  border-bottom: 1px solid #393b40;
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, var(--vscode-editor-background));
+  border-top: 1px solid var(--vscode-panel-border);
+  border-bottom: 1px solid var(--vscode-panel-border);
   padding: 3px 8px;
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   font-size: 11px;
   user-select: none !important;
   -webkit-user-select: none !important;
@@ -997,7 +997,7 @@ body.resizing-h .h-splitter {
   overflow: auto;
   font-family: -apple-system, BlinkMacSystemFont, "JetBrains Mono", Menlo, Consolas, monospace;
   font-size: 12px;
-  background: #1e1f22;
+  background: var(--vscode-editor-background);
   user-select: text !important;
   -webkit-user-select: text !important;
 }
@@ -1028,15 +1028,15 @@ body.resizing-h .h-splitter {
 }
 
 .diff-ctx {
-  color: #bcbec4;
+  color: var(--vscode-foreground);
 }
 
 .gutter {
   width: 90px;
   display: flex;
   align-items: center;
-  background: #232528;
-  border-right: 1px solid #2d3034;
+  background: var(--vscode-editorGutter-background, var(--vscode-editor-background));
+  border-right: 1px solid var(--vscode-panel-border);
   padding: 0 4px;
   color: #5c6168;
   font-size: 11px;
@@ -1116,7 +1116,7 @@ body.resizing-h .h-splitter {
 .stash-title {
   font-weight: 600;
   font-size: 13px;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
 }
 
 .stash-list {
@@ -1128,8 +1128,8 @@ body.resizing-h .h-splitter {
 }
 
 .stash-row {
-  background: #2b2d30;
-  border: 1px solid #393b40;
+  background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-panel-border);
   border-radius: 4px;
   padding: 8px 10px;
   display: flex;
@@ -1150,12 +1150,12 @@ body.resizing-h .h-splitter {
 }
 
 .stash-msg {
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   font-size: 12px;
 }
 
 .stash-date {
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   font-size: 11px;
 }
 
@@ -1166,9 +1166,9 @@ body.resizing-h .h-splitter {
 }
 
 .stash-btn {
-  background: #1e1f22;
-  border: 1px solid #4e5157;
-  color: #dfe1e5;
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  color: var(--vscode-foreground);
   padding: 3px 8px;
   border-radius: 4px;
   cursor: pointer;
@@ -1176,7 +1176,7 @@ body.resizing-h .h-splitter {
 }
 
 .stash-btn:hover {
-  background: #393b40;
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .stash-btn.danger {
@@ -1204,12 +1204,12 @@ body.resizing-h .h-splitter {
 
 .empty-title {
   font-weight: 600;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   font-size: 14px;
 }
 
 .empty-sub {
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   font-size: 12px;
   max-width: 240px;
 }
@@ -1235,14 +1235,14 @@ body.resizing-h .h-splitter {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #1e1f22;
+  background: var(--vscode-editor-background);
   overflow: hidden;
 }
 
 .review-top-bar {
   height: 38px;
-  background: #2b2d30;
-  border-bottom: 1px solid #393b40;
+  background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background));
+  border-bottom: 1px solid var(--vscode-panel-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1257,8 +1257,7 @@ body.resizing-h .h-splitter {
   gap: 8px;
 }
 
-/* ==========================================================================
-   Android Studio Side-by-Side Full-File Diff Viewer
+/* ===================================================================   Android Studio Side-by-Side Full-File Diff Viewer
    ========================================================================== */
 
 .studio-diff-container {
@@ -1313,7 +1312,7 @@ body.resizing-h .h-splitter {
   box-sizing: border-box;
   padding: 0 8px;
   background: var(--vscode-input-background, #1e1f22);
-  border: 1px solid var(--vscode-input-border, #4e5157);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
   border-radius: 4px;
   font-size: 11px;
   color: var(--vscode-input-foreground, #dfe1e5);
@@ -1346,7 +1345,7 @@ body.resizing-h .h-splitter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
   flex-shrink: 0;
 }
 
@@ -1363,7 +1362,7 @@ body.resizing-h .h-splitter {
 .file-name-main {
   font-weight: 600;
   font-size: 13px;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1373,7 +1372,7 @@ body.resizing-h .h-splitter {
 
 .file-dir-sub {
   font-size: 11px;
-  color: #7f848e;
+  color: var(--vscode-descriptionForeground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1388,11 +1387,11 @@ body.resizing-h .h-splitter {
   height: 24px;
   box-sizing: border-box;
   background: var(--vscode-input-background, #1e1f22);
-  border: 1px solid var(--vscode-input-border, #4e5157);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
   border-radius: 4px;
   padding: 0 4px 0 8px;
   font-size: 11px;
-  color: #bcbec4;
+  color: var(--vscode-foreground);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1406,7 +1405,7 @@ body.resizing-h .h-splitter {
 .arrow-btn {
   background: none;
   border: none;
-  color: #9aa0a6;
+  color: var(--vscode-descriptionForeground);
   cursor: pointer;
   width: 18px;
   height: 18px;
@@ -1420,12 +1419,12 @@ body.resizing-h .h-splitter {
 }
 
 .arrow-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  color: var(--vscode-foreground);
 }
 
 .arrow-btn:active {
-  background: rgba(255, 255, 255, 0.18);
+  background: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
 }
 
 .arrow-btn svg {
@@ -1437,7 +1436,7 @@ body.resizing-h .h-splitter {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   cursor: pointer;
   margin: 0 4px;
   user-select: none;
@@ -1499,7 +1498,7 @@ body.resizing-h .h-splitter {
 .chk-custom .chk-mark,
 .chk-custom .chk-indet {
   display: none;
-  color: #CED0D6;
+  color: var(--vscode-foreground);
   pointer-events: none;
   flex-shrink: 0;
 }
@@ -1507,7 +1506,7 @@ body.resizing-h .h-splitter {
 /* Hover */
 .studio-chk-wrap:hover .chk-custom {
   border-color: #CED0D6;
-  background-color: rgba(255, 255, 255, 0.06) !important;
+  background-color: color-mix(in srgb, var(--vscode-foreground) 6%, transparent) !important;
 }
 
 /* Checked state: OUTLINED - viền sáng và hiện dấu tick chữ V */
@@ -1525,7 +1524,7 @@ body.resizing-h .h-splitter {
 }
 
 .studio-chk-wrap:hover input:checked ~ .chk-custom .chk-mark {
-  color: #FFFFFF;
+  color: var(--vscode-foreground);
 }
 
 /* Indeterminate state: viền sáng và hiện dấu gạch ngang */
@@ -1547,13 +1546,13 @@ body.resizing-h .h-splitter {
 }
 
 .studio-chk-wrap:hover input:indeterminate ~ .chk-custom .chk-indet {
-  color: #FFFFFF;
+  color: var(--vscode-foreground);
 }
 
 .icon-tool-btn {
   background: none;
   border: 1px solid transparent;
-  color: #afb1b3;
+  color: var(--vscode-foreground);
   cursor: pointer;
   width: 26px;
   height: 26px;
@@ -1569,8 +1568,8 @@ body.resizing-h .h-splitter {
 
 .icon-tool-btn:hover:not(.disabled) {
   background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.08));
-  color: #dfe1e5;
-  border-color: rgba(255, 255, 255, 0.1);
+  color: var(--vscode-foreground);
+  border-color: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
 }
 
 .icon-tool-btn:active:not(.disabled) {
@@ -1590,7 +1589,7 @@ body.resizing-h .h-splitter {
 .toolbar-divider {
   width: 1px;
   height: 18px;
-  background: #3e4147;
+  background: var(--vscode-panel-border);
   margin: 0 2px;
   flex-shrink: 0;
 }
@@ -1865,9 +1864,9 @@ body.resizing-h .h-splitter {
   align-items: center;
   justify-content: center;
   background: var(--vscode-editor-background, #1e1f22);
-  border: 1px solid #4E5157;
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
   border-radius: 3px;
-  color: #CED0D6;
+  color: var(--vscode-foreground);
   cursor: pointer;
   padding: 0;
   box-sizing: border-box;
@@ -1987,8 +1986,8 @@ body.resizing-h .h-splitter {
 .studio-overview-ruler {
   width: 14px;
   min-width: 14px;
-  background: #202124;
-  border-left: 1px solid #2b2d30;
+  background: var(--vscode-editor-background);
+  border-left: 1px solid var(--vscode-panel-border);
   position: relative;
   user-select: none;
 }
@@ -2050,9 +2049,9 @@ body.resizing-h .h-splitter {
   font-weight: 500;
   padding: 1px 6px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #8c8c8c;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+  color: var(--vscode-descriptionForeground);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
   vertical-align: middle;
   display: inline-flex;
   align-items: center;
@@ -2066,14 +2065,14 @@ body.resizing-h .h-splitter {
   bottom: 28px;
   left: 50%;
   transform: translate(-50%, 0);
-  background: #2b2d30;
-  color: #dfe1e5;
-  border: 1px solid #4e5157;
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
   border-radius: 6px;
   padding: 8px 16px;
   font-size: 12px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.6));
   z-index: 99999;
   display: flex;
   align-items: center;
@@ -2084,9 +2083,9 @@ body.resizing-h .h-splitter {
 }
 
 #diff-nav-hint .hint-kbd {
-  background: #393b40;
-  color: #ffffff;
-  border: 1px solid #5a5d63;
+  background: var(--vscode-keybindingLabel-background);
+  color: var(--vscode-keybindingLabel-foreground);
+  border: 1px solid var(--vscode-keybindingLabel-border);
   border-radius: 4px;
   padding: 2px 7px;
   font-size: 11px;
@@ -2096,7 +2095,7 @@ body.resizing-h .h-splitter {
 
 #diff-nav-hint .hint-msg {
   font-weight: 500;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
 }
 
 @keyframes diffHintPop {
@@ -2115,9 +2114,9 @@ body.resizing-h .h-splitter {
   position: fixed;
   z-index: 100000;
   background: var(--vscode-menu-background, #2b2d30);
-  border: 1px solid var(--vscode-menu-border, #393b40);
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--vscode-panel-border)));
   border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.65)), 0 2px 6px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.35));
   min-width: 220px;
   padding: 6px;
   font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
@@ -2141,12 +2140,12 @@ body.resizing-h .h-splitter {
 }
 
 .as-context-menu::-webkit-scrollbar-thumb {
-  background: #4e5157;
+  background: var(--vscode-scrollbarSlider-background);
   border-radius: 3px;
 }
 
 .as-context-menu::-webkit-scrollbar-thumb:hover {
-  background: #60636a;
+  background: var(--vscode-scrollbarSlider-hoverBackground);
 }
 
 .as-menu-item {
@@ -2236,8 +2235,8 @@ body.resizing-h .h-splitter {
   pointer-events: none;
   background: var(--vscode-editorHoverWidget-background, #252526);
   color: var(--vscode-editorHoverWidget-foreground, #cccccc);
-  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border));
+  box-shadow: 0 4px 14px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.45));
   padding: 4px 8px;
   border-radius: 4px;
   font-size: 11px;
@@ -2258,10 +2257,10 @@ body.resizing-h .h-splitter {
   margin-left: 6px;
   opacity: 0.65;
   font-size: 10px;
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
   padding: 1px 4px;
   border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
 }
 
 /* View Options Dropdown (Android Studio style) */
@@ -2271,9 +2270,9 @@ body.resizing-h .h-splitter {
   left: 0;
   z-index: 100000;
   background: var(--vscode-menu-background, #2b2d30);
-  border: 1px solid var(--vscode-menu-border, #3c3f41);
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--vscode-panel-border)));
   border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.5)), 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
   min-width: 170px;
   padding: 6px;
   font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
@@ -2337,14 +2336,14 @@ body.resizing-h .h-splitter {
 
 .as-view-options-menu .as-menu-shortcut {
   font-size: 11px;
-  color: #868a91;
+  color: var(--vscode-descriptionForeground);
   margin-left: 16px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 .as-view-options-menu .as-menu-arrow {
   font-size: 13px;
-  color: #868a91;
+  color: var(--vscode-descriptionForeground);
   margin-left: 14px;
 }
 
@@ -2424,7 +2423,7 @@ body.resizing-h .h-splitter {
 }
 
 .commit-speed-search-bar .css-clear:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
   color: var(--vscode-foreground, #dfe1e5);
 }
 
@@ -2458,7 +2457,7 @@ body.resizing-h .h-splitter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
   cursor: pointer;
   flex-shrink: 0;
   transition: transform 0.12s ease;
@@ -2475,7 +2474,7 @@ body.resizing-h .h-splitter {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #8c8c8c;
+  color: var(--vscode-descriptionForeground);
 }
 
 .tree-folder-name {
@@ -2489,7 +2488,7 @@ body.resizing-h .h-splitter {
 
 .tree-folder-count {
   font-size: 12px;
-  color: #808080;
+  color: var(--vscode-descriptionForeground);
   font-weight: 400;
   margin-left: 2px;
   white-space: nowrap;
@@ -2498,7 +2497,7 @@ body.resizing-h .h-splitter {
 .tree-folder-children {
   margin-left: 14px;
   padding-left: 20px;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
   display: flex;
   flex-direction: column;
 }
@@ -2522,14 +2521,14 @@ body.resizing-h .h-splitter {
   display: none;
   align-items: center;
   gap: 8px;
-  background: #25272a;
-  border: 1px solid #3c3f41;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  background: var(--vscode-editorHoverWidget-background);
+  border: 1px solid var(--vscode-editorHoverWidget-border);
+  box-shadow: 0 4px 14px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.5));
   border-radius: 4px;
   padding: 4px 8px;
   font-size: 11px;
   font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
   white-space: nowrap;
   pointer-events: none;
   z-index: 100000;
@@ -2543,14 +2542,14 @@ body.resizing-h .h-splitter {
 
 .tooltip-text {
   font-weight: 500;
-  color: #dfe1e5;
+  color: var(--vscode-foreground);
 }
 
 .tooltip-shortcut {
   font-size: 10px;
-  color: #8c8c8c;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--vscode-descriptionForeground);
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
   border-radius: 3px;
   padding: 1px 4px;
 }
@@ -2623,3 +2622,115 @@ body.resizing-h .h-splitter {
   font-style: italic;
 }
 
+=======
+/* ==========================================================================
+   Light theme overrides: semantic colors tuned for dark backgrounds above
+   are swapped for higher-contrast equivalents on light backgrounds.
+   ========================================================================== */
+body.vscode-light .name-modified,
+body.vscode-high-contrast-light .name-modified {
+  color: #2058c4;
+}
+
+body.vscode-light .name-unversioned,
+body.vscode-high-contrast-light .name-unversioned {
+  color: #a8471c;
+}
+
+body.vscode-light .name-skipped.has-local-changes,
+body.vscode-light .skipped-dirty-badge,
+body.vscode-high-contrast-light .name-skipped.has-local-changes,
+body.vscode-high-contrast-light .skipped-dirty-badge {
+  color: #8f5f00;
+}
+
+body.vscode-light .file-item.selected,
+body.vscode-high-contrast-light .file-item.selected {
+  background: #d5e1fb !important;
+}
+
+body.vscode-light .stash-btn.danger,
+body.vscode-high-contrast-light .stash-btn.danger {
+  color: #c62828;
+  border-color: #e3a5a5;
+}
+
+body.vscode-light .stash-btn.danger:hover,
+body.vscode-high-contrast-light .stash-btn.danger:hover {
+  background: #fbe3e3;
+}
+
+body.vscode-light .line-mod,
+body.vscode-high-contrast-light .line-mod {
+  background: #e1eefb !important;
+}
+
+body.vscode-light .diff-word-mod-left,
+body.vscode-light .diff-word-delete,
+body.vscode-high-contrast-light .diff-word-mod-left,
+body.vscode-high-contrast-light .diff-word-delete {
+  background: #c3d9f2 !important;
+}
+
+body.vscode-light .diff-word-mod-right,
+body.vscode-light .diff-word-insert,
+body.vscode-high-contrast-light .diff-word-mod-right,
+body.vscode-high-contrast-light .diff-word-insert {
+  background: #b3d0f0 !important;
+  filter: none;
+}
+
+body.vscode-light .ribbon-mod,
+body.vscode-high-contrast-light .ribbon-mod {
+  fill: rgba(66, 133, 204, 0.22);
+}
+
+body.vscode-light .ribbon-add,
+body.vscode-high-contrast-light .ribbon-add {
+  fill: rgba(56, 158, 80, 0.22);
+}
+
+body.vscode-light .ribbon-del,
+body.vscode-high-contrast-light .ribbon-del {
+  fill: rgba(110, 115, 125, 0.2);
+}
+
+body.vscode-light .diff-ribbon-active,
+body.vscode-high-contrast-light .diff-ribbon-active {
+  filter: drop-shadow(0 0 4px rgba(53, 116, 240, 0.45));
+}
+
+body.vscode-light .line-add,
+body.vscode-high-contrast-light .line-add {
+  background: #dff3e1 !important;
+}
+
+body.vscode-light .line-del,
+body.vscode-high-contrast-light .line-del {
+  background: #ebecee !important;
+}
+
+body.vscode-light .insertion-add,
+body.vscode-high-contrast-light .insertion-add {
+  background-color: #8fcf98;
+}
+
+body.vscode-light .insertion-del,
+body.vscode-high-contrast-light .insertion-del {
+  background-color: #b6b9bf;
+}
+
+body.vscode-light .conflict-bar-left,
+body.vscode-high-contrast-light .conflict-bar-left {
+  color: #8f5f00;
+}
+
+body.vscode-light .image-checkerboard,
+body.vscode-high-contrast-light .image-checkerboard {
+  background-color: #f4f4f5;
+  background-image:
+    linear-gradient(45deg, rgba(0, 0, 0, 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(0, 0, 0, 0.06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.06) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.06) 75%);
+}

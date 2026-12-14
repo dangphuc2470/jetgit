@@ -180,9 +180,9 @@
     margin-right: 0;
   }
   .label.more-badge {
-    background: rgba(255, 255, 255, 0.1);
-    color: #c9d1d9;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+    color: var(--vscode-foreground);
+    border: 1px solid color-mix(in srgb, var(--vscode-foreground) 22%, transparent);
     cursor: pointer;
     font-size: 10px;
     font-weight: 600;
@@ -192,9 +192,9 @@
     transition: all 0.15s ease;
   }
   .label.more-badge:hover {
-    background: rgba(255, 255, 255, 0.22);
-    color: #ffffff;
-    border-color: rgba(255, 255, 255, 0.4);
+    background: color-mix(in srgb, var(--vscode-foreground) 22%, transparent);
+    color: var(--vscode-foreground);
+    border-color: color-mix(in srgb, var(--vscode-foreground) 40%, transparent);
   }
   .label-icon {
     display: inline-flex;
@@ -226,5 +226,21 @@
     background: rgba(229, 192, 123, 0.18);
     border: 1px solid rgba(229, 192, 123, 0.65);
     font-weight: 600;
+  }
+  :global(body.vscode-light) .branch,
+  :global(body.vscode-high-contrast-light) .branch {
+    color: #2e7d32;
+  }
+  :global(body.vscode-light) .remote,
+  :global(body.vscode-high-contrast-light) .remote {
+    color: #6f42c1;
+  }
+  :global(body.vscode-light) .tag,
+  :global(body.vscode-high-contrast-light) .tag {
+    color: #8f5f00;
+  }
+  :global(body.vscode-light) .head,
+  :global(body.vscode-high-contrast-light) .head {
+    color: #7a5200;
   }
 </style>

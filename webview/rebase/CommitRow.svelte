@@ -36,15 +36,15 @@
       case "pick":
         return "var(--vscode-foreground)";
       case "reword":
-        return "#569cd6";
+        return "var(--vscode-terminal-ansiBlue, #569cd6)";
       case "edit":
-        return "#dcdcaa";
+        return "var(--vscode-terminal-ansiYellow, #dcdcaa)";
       case "squash":
-        return "#c586c0";
+        return "var(--vscode-terminal-ansiMagenta, #c586c0)";
       case "fixup":
-        return "#4ec9b0";
+        return "var(--vscode-terminal-ansiCyan, #4ec9b0)";
       case "drop":
-        return "#d16969";
+        return "var(--vscode-terminal-ansiRed, #d16969)";
       default:
         return "inherit";
     }

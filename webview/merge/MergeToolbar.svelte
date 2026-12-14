@@ -84,7 +84,7 @@
   .tool-btn {
     background: transparent;
     border: 1px solid transparent;
-    color: #9aa0a6;
+    color: var(--vscode-descriptionForeground);
     padding: 4px 8px;
     border-radius: 4px;
     cursor: pointer;
@@ -95,8 +95,8 @@
     transition: all 0.12s;
   }
   .tool-btn:hover {
-    background: #393b40;
-    color: #dfe1e5;
+    background: var(--vscode-toolbar-hoverBackground);
+    color: var(--vscode-foreground);
   }
   .tool-btn svg {
     pointer-events: none;
@@ -104,7 +104,7 @@
   .divider {
     width: 1px;
     height: 18px;
-    background: #4e5157;
+    background: var(--vscode-panel-border);
     margin: 0 4px;
   }
   .status-counter {
@@ -153,11 +153,11 @@
   }
   .action-btn.btn-cancel {
     background: transparent;
-    color: #bcbec4;
-    border: 1px solid #4e5157;
+    color: var(--vscode-foreground);
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
   }
   .action-btn.btn-cancel:hover {
-    background: #393b40;
-    color: #ffffff;
+    background: var(--vscode-toolbar-hoverBackground);
+    color: var(--vscode-foreground);
   }
 </style>

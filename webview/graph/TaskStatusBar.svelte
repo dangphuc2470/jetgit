@@ -334,12 +334,12 @@
   }
 
   .task-summary-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--vscode-statusBar-foreground, #ffffff) 12%, transparent);
   }
 
   .task-summary-btn:hover .status-bar-title,
   .task-summary-btn:hover .status-bar-detail {
-    color: var(--vscode-foreground, #ffffff);
+    color: var(--vscode-statusBar-foreground, #ffffff);
   }
 
   .status-bar-title {
@@ -354,7 +354,7 @@
   .status-bar-detail {
     font-size: 11.5px;
     font-weight: 400;
-    color: var(--vscode-descriptionForeground, #9da0a8);
+    color: color-mix(in srgb, var(--vscode-statusBar-foreground, #dfe1e5) 75%, transparent);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -376,8 +376,8 @@
   }
 
   .status-bar-badge.muted {
-    background: rgba(255, 255, 255, 0.12);
-    color: var(--vscode-descriptionForeground, #9da0a8);
+    background: color-mix(in srgb, var(--vscode-statusBar-foreground, #ffffff) 18%, transparent);
+    color: var(--vscode-statusBar-foreground, #dfe1e5);
   }
 
   .status-bar-stop-btn {
@@ -390,7 +390,7 @@
     padding: 0;
     background: transparent;
     border: none;
-    color: var(--vscode-descriptionForeground, #9da0a8);
+    color: color-mix(in srgb, var(--vscode-statusBar-foreground, #dfe1e5) 75%, transparent);
     border-radius: 3px;
     cursor: pointer;
     outline: none;
@@ -404,15 +404,15 @@
   }
 
   .status-bar-stop-btn.dismiss:hover {
-    background: rgba(255, 255, 255, 0.12);
-    color: var(--vscode-foreground, #ffffff);
+    background: color-mix(in srgb, var(--vscode-statusBar-foreground, #ffffff) 18%, transparent);
+    color: var(--vscode-statusBar-foreground, #ffffff);
   }
 
   /* Spinner */
   .task-spinner {
     width: 14px;
     height: 14px;
-    border: 1.8px solid rgba(255, 255, 255, 0.2);
+    border: 1.8px solid color-mix(in srgb, var(--vscode-foreground) 20%, transparent);
     border-top-color: var(--vscode-progressBar-background, #3574f0);
     border-radius: 50%;
     animation: taskSpin 0.85s linear infinite;
@@ -461,7 +461,7 @@
     color: var(--vscode-foreground, #dfe1e5);
     border: 1px solid var(--vscode-panel-border, #393b40);
     border-radius: 6px 6px 0 0;
-    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 -4px 16px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.45));
     z-index: 102;
     display: flex;
     flex-direction: column;
@@ -525,7 +525,7 @@
   }
 
   .task-drawer-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
   }
 
   .task-drawer-btn.icon-only {
@@ -546,13 +546,13 @@
     align-items: center;
     padding: 6px 12px;
     gap: 10px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
     font-size: 12px;
     transition: background 0.08s ease;
   }
 
   .task-item:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
   }
 
   .task-item:last-child {
@@ -646,7 +646,7 @@
   }
 
   .task-dismiss-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
     color: var(--vscode-foreground, #dfe1e5);
   }
 </style>

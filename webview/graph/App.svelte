@@ -722,7 +722,7 @@
 
             <button
               class="no-git-btn secondary"
-              style="display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:4px;background:var(--vscode-button-secondaryBackground, #3a3d41);color:var(--vscode-button-secondaryForeground, #ffffff);border:1px solid rgba(255,255,255,0.1);font-size:12px;cursor:pointer;flex-shrink:0;"
+              style="display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:4px;background:var(--vscode-button-secondaryBackground, #3a3d41);color:var(--vscode-button-secondaryForeground, #ffffff);border:1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);font-size:12px;cursor:pointer;flex-shrink:0;"
               onclick={() => {
                 noGitData = null;
                 loading = true;

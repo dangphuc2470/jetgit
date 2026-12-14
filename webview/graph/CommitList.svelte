@@ -32,6 +32,7 @@
     scrollToIndex = -1,
     viewOptions = {
       compactRefs: true,
+      compactFolders: true,
       tagNames: true,
       longEdges: false,
       commitTimestamp: false,

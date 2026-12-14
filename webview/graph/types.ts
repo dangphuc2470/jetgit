@@ -1,5 +1,6 @@
 export interface ViewOptions {
   compactRefs: boolean;
+  compactFolders: boolean;
   tagNames: boolean;
   longEdges: boolean;
   commitTimestamp: boolean;

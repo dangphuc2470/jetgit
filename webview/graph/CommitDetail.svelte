@@ -29,6 +29,7 @@
     filesTruncated?: boolean;
     loadedFilesCommits?: number;
     onLoadAllFiles?: () => void;
+    compactFolders?: boolean;
   }
 
   let {
@@ -39,6 +40,7 @@
     filesTruncated = false,
     loadedFilesCommits = 0,
     onLoadAllFiles,
+    compactFolders = true,
   }: Props = $props();
   let loadingAllFiles = $state(false);
   let showBranches = $state(false);
@@ -166,10 +168,30 @@
     current.files.push({ ...file, leafName });
   }
 
+  function compactFileTreeNode(node: FileTreeNode): void {
+    const keys = Object.keys(node.folders);
+    for (const key of keys) {
+      const child = node.folders[key];
+      compactFileTreeNode(child);
+      while (child.files.length === 0) {
+        const childKeys = Object.keys(child.folders);
+        if (childKeys.length !== 1) break;
+        const onlyChild = child.folders[childKeys[0]];
+        child.name = `${child.name}/${onlyChild.name}`;
+        child.fullPath = onlyChild.fullPath;
+        child.folders = onlyChild.folders;
+        child.files = onlyChild.files;
+      }
+    }
+  }
+
   const fileTreeRoot = $derived.by(() => {
     const root = createFileTreeNode();
     for (const f of files) {
       insertFileIntoTree(root, f);
+    }
+    if (compactFolders) {
+      compactFileTreeNode(root);
     }
     return root;
   });
@@ -363,7 +385,7 @@
   {@const sortedFiles = [...node.files].sort((a, b) => a.leafName.localeCompare(b.leafName))}
 
   {#each allFolderKeys as fk}
-    {@render renderFileFolderItem(node.folders[fk], fk)}
+    {@render renderFileFolderItem(node.folders[fk], node.folders[fk].name)}
   {/each}
 
   {#each sortedFiles as file}

@@ -21,6 +21,7 @@
 
   const defaultViewOptions: ViewOptions = {
     compactRefs: true,
+    compactFolders: true,
     tagNames: true,
     longEdges: false,
     commitTimestamp: false,
@@ -40,6 +41,9 @@
     try {
       if (localStorage.getItem("jetgit_view_compact_refs") !== null) {
         opts.compactRefs = localStorage.getItem("jetgit_view_compact_refs") === "true";
+      }
+      if (localStorage.getItem("jetgit_view_compact_folders") !== null) {
+        opts.compactFolders = localStorage.getItem("jetgit_view_compact_folders") === "true";
       }
       if (localStorage.getItem("jetgit_view_tag_names") !== null) {
         opts.tagNames = localStorage.getItem("jetgit_view_tag_names") === "true";
@@ -775,6 +779,7 @@
           {filesTruncated}
           {loadedFilesCommits}
           {onLoadAllFiles}
+          compactFolders={viewOptions.compactFolders}
         />
       </div>
     {/if}

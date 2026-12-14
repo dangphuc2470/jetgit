@@ -864,6 +864,18 @@
 
           <div
             class="as-menu-item"
+            onclick={() => toggleOption("compactFolders", "jetgit_view_compact_folders")}
+          >
+            <span class="as-menu-check">
+              {#if viewOptions?.compactFolders}
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0z" /></svg>
+              {/if}
+            </span>
+            <span class="as-menu-label">Compact Folders</span>
+          </div>
+
+          <div
+            class="as-menu-item"
             onclick={() => toggleOption("tagNames", "jetgit_view_tag_names")}
           >
             <span class="as-menu-check">

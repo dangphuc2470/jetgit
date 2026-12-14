@@ -56,6 +56,15 @@ export class PushDialogPanel {
         return PushDialogPanel.currentPanel;
       }
 
+      // Open an empty floating auxiliary window first and create the panel
+      // directly inside it. Moving an already-open editor out of the main
+      // window makes the main window take focus back, which flickers.
+      try {
+        await vscode.commands.executeCommand('workbench.action.newEmptyEditorWindow');
+      } catch {
+        // Auxiliary windows unsupported: fall back to the active editor group
+      }
+
       const panel = vscode.window.createWebviewPanel(
         PushDialogPanel.viewType,
         `Push Commits - ${pushInfo.currentBranch}`,
@@ -76,13 +85,6 @@ export class PushDialogPanel {
         gitService,
         pushInfo,
       );
-
-      // Move Webview to its own floating auxiliary window
-      try {
-        await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
-      } catch {
-        // Fallback gracefully if auxiliary windows are disabled or not supported
-      }
 
       return PushDialogPanel.currentPanel;
     } catch (err: any) {
@@ -202,6 +204,9 @@ export class PushDialogPanel {
       vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview', 'push', 'push.js'),
     );
     const nonce = getNonce();
+    // Embed the push info so the first Svelte render already has data,
+    // instead of waiting for the ready -> updatePushInfo round trip.
+    const initialPushInfo = JSON.stringify(this.pushInfo ?? null).replace(/</g, '\\u003c');
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -210,8 +215,80 @@ export class PushDialogPanel {
     content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Push Commits</title>
+  <style>
+    /* Static skeleton painted before the bundle loads; removed after mount. */
+    #boot-skeleton {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--vscode-editor-background);
+    }
+    #boot-skeleton .sk-body { flex: 1; display: flex; min-height: 0; }
+    #boot-skeleton .sk-left {
+      width: 340px;
+      background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+      border-right: 1px solid var(--vscode-panel-border);
+    }
+    #boot-skeleton .sk-right { flex: 1; }
+    #boot-skeleton .sk-head {
+      height: 32px;
+      background: var(--vscode-list-inactiveSelectionBackground);
+    }
+    #boot-skeleton .sk-right .sk-head {
+      height: 31px;
+      background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background));
+      border-bottom: 1px solid var(--vscode-panel-border);
+    }
+    #boot-skeleton .sk-line {
+      height: 10px;
+      margin: 12px 12px 0 26px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
+    }
+    #boot-skeleton .sk-line.short { width: 45%; }
+    #boot-skeleton .sk-line.mid { width: 65%; }
+    #boot-skeleton .sk-footer {
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 0 16px;
+      box-sizing: border-box;
+      background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-sideBar-background));
+      border-top: 1px solid var(--vscode-panel-border);
+    }
+    #boot-skeleton .sk-btn {
+      width: 72px;
+      height: 26px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+    }
+    #boot-skeleton .sk-btn.primary { background: var(--vscode-button-background); opacity: 0.6; }
+  </style>
 </head>
 <body data-vscode-context='{"preventDefaultContextMenuItems": true}'>
+  <div id="boot-skeleton" aria-hidden="true">
+    <div class="sk-body">
+      <div class="sk-left">
+        <div class="sk-head"></div>
+        <div class="sk-line mid"></div>
+        <div class="sk-line"></div>
+        <div class="sk-line short"></div>
+      </div>
+      <div class="sk-right">
+        <div class="sk-head"></div>
+        <div class="sk-line short"></div>
+        <div class="sk-line mid"></div>
+        <div class="sk-line"></div>
+        <div class="sk-line mid"></div>
+      </div>
+    </div>
+    <div class="sk-footer"><div class="sk-btn"></div><div class="sk-btn primary"></div></div>
+  </div>
+  <script type="application/json" id="initial-push-info">${initialPushInfo}</script>
   <div id="app"></div>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>

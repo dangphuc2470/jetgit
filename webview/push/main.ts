@@ -18,4 +18,5 @@ window.addEventListener("contextmenu", (e) => {
 }, true);
 
 const app = mount(App, { target: document.getElementById("app")! });
+document.getElementById("boot-skeleton")?.remove();
 export default app;

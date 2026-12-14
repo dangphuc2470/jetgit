@@ -88,6 +88,18 @@
     setUpstream = Boolean(info.isNew || currentTargetBranch !== info.currentBranch);
   }
 
+  // Seed state from the push info embedded in the HTML so the first render
+  // already shows the commits and files.
+  const initialPushInfoEl = typeof document !== "undefined" ? document.getElementById("initial-push-info") : null;
+  if (initialPushInfoEl?.textContent) {
+    try {
+      const info = JSON.parse(initialPushInfoEl.textContent);
+      if (info) initFromPushInfo(info);
+    } catch {
+      // Fall back to the updatePushInfo message
+    }
+  }
+
   function startEditBranch(e?: MouseEvent) {
     e?.stopPropagation();
     isEditingTargetBranch = true;

@@ -64,6 +64,15 @@ export class ConflictsDialogPanel {
         return ConflictsDialogPanel.currentPanel;
       }
 
+      // Open an empty floating auxiliary window first and create the panel
+      // directly inside it. Moving an already-open editor out of the main
+      // window makes the main window take focus back, which flickers.
+      try {
+        await vscode.commands.executeCommand('workbench.action.newEmptyEditorWindow');
+      } catch {
+        // Auxiliary windows unsupported: fall back to the active editor group
+      }
+
       const panel = vscode.window.createWebviewPanel(
         ConflictsDialogPanel.viewType,
         'Resolve Conflicts',
@@ -84,13 +93,6 @@ export class ConflictsDialogPanel {
         gitService,
         conflictInfo,
       );
-
-      // Detach into its own floating auxiliary window
-      try {
-        await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
-      } catch {
-        // Fallback gracefully if auxiliary windows are disabled or not supported
-      }
 
       return ConflictsDialogPanel.currentPanel;
     } catch (err: any) {

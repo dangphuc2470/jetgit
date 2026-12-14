@@ -382,13 +382,19 @@
     activeEditableSpan = null;
     const lineRow = oldSpan.closest(".editor-line");
     const lineNum = parseInt(lineRow?.getAttribute("data-line") || "1", 10);
-    const curText = (oldSpan.textContent || "").replace(/\u00A0/g, " ");
+    const rawText = oldSpan.textContent || "";
+    const curText = rawText === "\u00A0" && currentLines[lineNum - 1] === ""
+      ? ""
+      : rawText.replace(/\u00A0/g, " ");
 
     if (currentLines[lineNum - 1] !== curText) {
       pushHistoryState(currentLines.join("\n"), rightPaneEl.scrollTop);
       currentLines[lineNum - 1] = curText;
       reviewState.currentLines = currentLines;
       triggerSave(vscode);
+    }
+    if (curText === "" && oldSpan.innerHTML === "") {
+      oldSpan.innerHTML = "&nbsp;";
     }
     oldSpan.removeAttribute("contenteditable");
     oldSpan.classList.remove("active-editing");
@@ -398,6 +404,11 @@
     if (readOnly) return;
     if (activeEditableSpan && activeEditableSpan !== span) {
       deactivateCurrentEditable();
+    }
+    const lineRow = span.closest(".editor-line");
+    const lineNum = parseInt(lineRow?.getAttribute("data-line") || "1", 10);
+    if (currentLines[lineNum - 1] === "" && span.textContent === "\u00A0") {
+      span.textContent = "";
     }
     activeEditableSpan = span;
     span.setAttribute("contenteditable", "plaintext-only");

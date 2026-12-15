@@ -1596,7 +1596,7 @@
         {#if b.behind}
           <span
             class="track-badge behind"
-            style="color:var(--vscode-textLink-foreground, #58a6ff);display:inline-flex;align-items:center;gap:1px;cursor:default;"
+            style="color:#58a6ff;display:inline-flex;align-items:center;gap:1px;cursor:default;"
             use:tooltip={{ text: `Behind remote by ${b.behind} commit${b.behind > 1 ? "s" : ""}`, side: "bottom" }}
           >
             ↙ {b.behind}
@@ -1605,7 +1605,7 @@
         {#if b.ahead}
           <span
             class="track-badge ahead"
-            style="color:var(--vscode-testing-iconPassed, #3fb950);display:inline-flex;align-items:center;gap:1px;cursor:default;"
+            style="color:#3fb950;display:inline-flex;align-items:center;gap:1px;cursor:default;"
             use:tooltip={{ text: `Ahead of remote by ${b.ahead} commit${b.ahead > 1 ? "s" : ""}`, side: "bottom" }}
           >
             ↗ {b.ahead}

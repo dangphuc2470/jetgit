@@ -447,11 +447,11 @@ body, html {
 }
 
 .name-modified {
-  color: var(--vscode-gitDecoration-modifiedResourceForeground, #589df6); /* IntelliJ Blue for modified */
+  color: #589df6; /* IntelliJ Blue for modified */
 }
 
 .name-unversioned {
-  color: var(--vscode-gitDecoration-untrackedResourceForeground, #ce9178); /* IntelliJ olive/tan for unversioned */
+  color: #ce9178; /* IntelliJ olive/tan for unversioned */
 }
 
 .name-skipped {
@@ -2624,6 +2624,16 @@ body.resizing-h .h-splitter {
    Light theme overrides: semantic colors tuned for dark backgrounds above
    are swapped for higher-contrast equivalents on light backgrounds.
    ========================================================================== */
+body.vscode-light .name-modified,
+body.vscode-high-contrast-light .name-modified {
+  color: #2058c4;
+}
+
+body.vscode-light .name-unversioned,
+body.vscode-high-contrast-light .name-unversioned {
+  color: #a8471c;
+}
+
 body.vscode-light .file-item.selected,
 body.vscode-high-contrast-light .file-item.selected {
   background: #d5e1fb !important;

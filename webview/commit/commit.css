@@ -450,6 +450,19 @@ body, html {
   color: #589df6; /* IntelliJ Blue for modified */
 }
 
+.name-added {
+  color: #73c991; /* IntelliJ Green for added */
+}
+
+.name-deleted {
+  color: #e06c75; /* IntelliJ Red for deleted */
+  text-decoration: line-through;
+}
+
+.name-renamed {
+  color: #569cd6; /* IntelliJ Cyan-Blue for renamed */
+}
+
 .name-unversioned {
   color: #ce9178; /* IntelliJ olive/tan for unversioned */
 }
@@ -2626,6 +2639,21 @@ body.resizing-h .h-splitter {
    ========================================================================== */
 body.vscode-light .name-modified,
 body.vscode-high-contrast-light .name-modified {
+  color: #2058c4;
+}
+
+body.vscode-light .name-added,
+body.vscode-high-contrast-light .name-added {
+  color: #2e7d32;
+}
+
+body.vscode-light .name-deleted,
+body.vscode-high-contrast-light .name-deleted {
+  color: #b3261e;
+}
+
+body.vscode-light .name-renamed,
+body.vscode-high-contrast-light .name-renamed {
   color: #2058c4;
 }
 

@@ -167,7 +167,15 @@
   {@const isSelected = selectedFile === file.path}
   {@const isPartiallyStaged = file.partiallyStaged || ((file as any).totalChanges > 0 && (file as any).stagedChanges > 0 && (file as any).stagedChanges < (file as any).totalChanges)}
   {@const isChecked = !isPartiallyStaged && (checkedFiles.has(file.path) || (file.staged && !isPartiallyStaged))}
-  {@const nameColorClass = file.isUntracked ? 'name-unversioned' : 'name-modified'}
+  {@const nameColorClass = file.isUntracked || file.status === '?'
+    ? 'name-unversioned'
+    : file.status === 'A'
+      ? 'name-added'
+      : file.status === 'D'
+        ? 'name-deleted'
+        : file.status === 'R' || file.status === 'C'
+          ? 'name-renamed'
+          : 'name-modified'}
   <div
     class={`file-item tree-file-item ${inTree ? 'in-tree' : 'in-flat'} ${isSelected ? 'selected' : ''}`}
     data-path={file.path}

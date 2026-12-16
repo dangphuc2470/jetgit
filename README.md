@@ -22,6 +22,8 @@
 ## Features
 
 ### Visual Commit Graph (`Cmd+9` / `Ctrl+Shift+9`)
+Click the history icon next to the branch and sync controls in the status bar to open Git Log.
+
 Smooth Bezier commit graph with **LinearBek** layout, instant filtering (text, hash, branch, author, date, path), and a commit details inspector.
 
 ![JetGit Commit Graph](resources/screenshots/Graph.png)

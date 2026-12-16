@@ -22,6 +22,8 @@
 ## Features
 
 ### Visual Commit Graph (`Cmd+9` / `Ctrl+Shift+9`)
+Click the history icon next to the branch and sync controls in the status bar to open Git Log.
+
 Smooth Bezier commit graph with **LinearBek** layout, instant filtering (text, hash, branch, author, date, path), and a commit details inspector.
 
 ![JetGit Commit Graph](resources/screenshots/Graph.png)
@@ -36,8 +38,8 @@ IntelliJ-style **Yours / Result / Theirs** merge editor with synchronized scroll
 
 ![JetGit 3-Way Merge](resources/screenshots/3_way_merge.png)
 
-### Commit Window, Changelists, Stash & AI Commit (`Cmd+K` / `Ctrl+K`)
-Group changes into custom changelists, switch tree/flat views, manage Git Stashes (`Pop`, `Apply`, `Drop`), amend commits, and generate commit messages with AI.
+### Commit Window, Staging Area, Changelists, Stash & AI Commit (`Cmd+K` / `Ctrl+K`)
+Group changes into custom changelists or switch to **Staging Area** mode (`Staged` / `Unstaged` with per-file and per-group `+`/`-` actions and index diff previews), sync file inclusion directly with the Side-by-Side Diff Review (`Include in commit`), switch tree/flat views, manage Git Stashes (`Pop`, `Apply`, `Drop`), amend commits, and generate commit messages with AI.
 
 ![JetGit Commit Tool Window](resources/screenshots/Changes.png)
 
@@ -67,6 +69,9 @@ Tune per-panel font sizes, advanced remote fetch menu density, and `--no-ff` mer
 | **Open Git Log** | `Cmd+9` | `Ctrl+Shift+9` |
 | **Commit Tool Window** | `Cmd+K` | `Ctrl+K` |
 | **Next / Previous Diff** | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
+| **Toggle File Inclusion / Stage** (Commit Window) | `Space` | `Space` |
+| **Select All Files** (Commit Window) | `Cmd+A` | `Ctrl+A` |
+| **Stage / Unstage Selection** (Commit Window) | `Cmd+Alt+A` | `Ctrl+Alt+A` |
 
 ---
 

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { GitService } from '../git/gitService';
+import * as workflow from '../git/workflow';
 
 interface Changelist {
   name: string;
@@ -240,8 +241,8 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
     if (!message) return;
 
     try {
-      await this.gitService.stageFiles(cl.files);
-      await this.gitService.commit(message);
+      // Commit only this changelist's files (--only), leaving other staged work untouched.
+      await workflow.commit(this.gitService, cl.files, 'changelists', message, false);
       cl.files = [];
       this.save();
       this._onDidChangeTreeData.fire(undefined);

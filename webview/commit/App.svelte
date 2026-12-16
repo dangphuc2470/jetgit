@@ -17,7 +17,8 @@
   let files = $state<CommitFile[]>([]);
   let skippedFiles = $state<SkippedFile[]>([]);
   let selectedFile = $state<string | null>(null);
-  let checkedFiles = $state<Set<string>>(new Set());
+  // Changes-mode commit selection survives webview reloads (it is not derived from git's index).
+  let checkedFiles = $state<Set<string>>(new Set<string>(vscode.getState?.()?.checkedFiles || []));
   let showDiff = $state(false);
   let diffData = $state<DiffData | null>(null);
   let commitMessage = $state('');
@@ -129,6 +130,20 @@
       : files
   );
 
+  // Tree rows (one per file, or two per file in Staging Area mode) and their selection, keyed by `side:path`.
+  let visibleFiles = $derived(listRows(displayFiles));
+  let selectedRows = $state<Set<string>>(new Set());
+  let anchorKey: string | null = null;
+  let expandStaged = $state(true);
+  let expandUnstaged = $state(true);
+
+  // Keep the extension in sync: it decides "Include in commit" for the review panel and the commit scope.
+  $effect(() => {
+    const checked = [...checkedFiles];
+    vscode.setState?.({ ...vscode.getState?.(), checkedFiles: checked });
+    vscode.postMessage({ type: 'commitSelection', payload: { checked, mode: displayMode } });
+  });
+
   let commitBoxRef: any = $state(null);
   let leftPanelEl: HTMLDivElement | null = $state(null);
   let treeContainerEl: HTMLDivElement | null = $state(null);
@@ -220,11 +235,87 @@
         : 'Merge in Progress'
   );
 
-  function handleSelectFile(file: CommitFile) {
+  function staging(): boolean {
+    return displayMode === 'staging';
+  }
+
+  /**
+   * In Staging Area mode, each changed file becomes up to two rows (staged part and unstaged part),
+   * so the tree can show what is in the index separately from the worktree.
+   */
+  function listRows(rows: CommitFile[]): CommitFile[] {
+    if (displayMode !== 'staging') return rows;
+    const out: CommitFile[] = [];
+    for (const f of rows) {
+      if (f.isUntracked) {
+        out.push({ ...f, side: 'unstaged' });
+        continue;
+      }
+      if (f.staged) out.push({ ...f, side: 'staged', status: f.indexStatus ?? f.status });
+      if (f.workStatus && f.workStatus !== ' ') out.push({ ...f, side: 'unstaged', status: f.workStatus });
+    }
+    return out;
+  }
+
+  function rowKeys(): string[] {
+    return Array.from(document.querySelectorAll<HTMLElement>('.tree-file-item[data-key]'), (el) => el.dataset.key ?? '');
+  }
+
+  /** Selected rows that are currently rendered (collapsed folders hide their rows). */
+  function selectedItems(): CommitFile[] {
+    const shown = new Set(rowKeys());
+    return visibleFiles.filter((f) => selectedRows.has(rowKey(f)) && shown.has(rowKey(f)));
+  }
+
+  function rowKey(f: CommitFile): string {
+    return `${f.side || 'changes'}:${f.path}`;
+  }
+
+  /** Mouse selection with Shift (range) and Ctrl/Cmd (toggle) modifiers; right-click keeps an existing selection. */
+  function selectRow(file: CommitFile, e: MouseEvent, right = false) {
+    const k = rowKey(file);
+    const old = selectedRows;
+    let selection = new Set([k]);
+    if (right && old.has(k)) {
+      selection = old;
+    } else if (!right && e.shiftKey && anchorKey) {
+      const keys = rowKeys();
+      const a = keys.indexOf(anchorKey);
+      const b = keys.indexOf(k);
+      if (a >= 0 && b >= 0) selection = new Set(keys.slice(Math.min(a, b), Math.max(a, b) + 1));
+    } else {
+      anchorKey = k;
+      if (!right && (e.metaKey || e.ctrlKey)) {
+        selection = new Set(old);
+        if (selection.has(k)) selection.delete(k);
+        else selection.add(k);
+      }
+    }
+    selectedRows = selection;
     selectedFile = file.path;
-    vscode.postMessage({ type: 'openReviewInCenter', payload: file.path });
-    if (showDiff) {
-      vscode.postMessage({ type: 'getFileDiff', payload: file.path });
+    (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+
+  /** Opens the diff for a row. Changes rows also bind the review to this panel's "Include in commit" checkbox. */
+  function preview(file: CommitFile, preserveFocus = false) {
+    vscode.postMessage({
+      type: file.side ? 'previewIndex' : 'openReviewInCenter',
+      payload: {
+        filePath: file.path,
+        side: file.side,
+        preserveFocus,
+        fileSelection: !file.side,
+      },
+    });
+  }
+
+  function handleSelectFile(file: CommitFile, e: MouseEvent) {
+    selectRow(file, e);
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      preview(file, true);
+      if (showDiff) {
+        vscode.postMessage({ type: 'getFileDiff', payload: file.path });
+      }
     }
   }
 
@@ -233,33 +324,95 @@
     if (doubleClickAction === 'source') {
       vscode.postMessage({ type: 'jumpToSource', payload: file.path });
     } else {
-      vscode.postMessage({ type: 'openReviewInCenter', payload: file.path });
+      preview(file);
     }
+  }
+
+  /** Changes mode: the checkbox state is the "include in commit" set. Staging mode uses updateIndex instead. */
+  function setChecks(targetFiles: CommitFile[], checked: boolean) {
+    const next = new Set(checkedFiles);
+    for (const f of targetFiles) {
+      if (checked) next.add(f.path);
+      else next.delete(f.path);
+    }
+    checkedFiles = next;
+  }
+
+  /** git add / git reset for the rows that match the requested side. */
+  function updateIndex(items: CommitFile[], remove: boolean) {
+    const paths = [
+      ...new Set(
+        items
+          .filter((f) => !f.side || (remove ? f.side === 'staged' : f.side !== 'staged'))
+          .map((f) => f.path)
+      ),
+    ];
+    if (paths.length) {
+      vscode.postMessage({ type: remove ? 'unstageFiles' : 'stageFiles', payload: paths });
+    }
+  }
+
+  /** Rows a per-file action applies to: the whole selection of the same side if the clicked row is selected. */
+  function scope(file: CommitFile): CommitFile[] {
+    return selectedRows.has(rowKey(file)) ? selectedItems().filter((f) => f.side === file.side) : [file];
   }
 
   function handleToggleStageFile(file: CommitFile, checked: boolean) {
-    if (checked) {
-      checkedFiles.add(file.path);
-      checkedFiles = new Set(checkedFiles);
-      vscode.postMessage({ type: 'stageFile', payload: file.path });
-    } else {
-      checkedFiles.delete(file.path);
-      checkedFiles = new Set(checkedFiles);
-      vscode.postMessage({ type: 'unstageFile', payload: file.path });
-    }
+    if (!staging()) setChecks(scope(file), checked);
   }
 
   function handleToggleStageFiles(targetFiles: CommitFile[], checked: boolean) {
-    const paths = targetFiles.map((f) => f.path);
-    if (checked) {
-      paths.forEach((p) => checkedFiles.add(p));
-      checkedFiles = new Set(checkedFiles);
-      vscode.postMessage({ type: 'stageFiles', payload: paths });
+    if (!staging()) setChecks(targetFiles, checked);
+  }
+
+  /** Files that the next commit includes: staged files in Staging Area, checked files otherwise. */
+  function commitTargets(): string[] {
+    return files
+      .filter((f) => (staging() ? f.staged : checkedFiles.has(f.path)))
+      .map((f) => f.path);
+  }
+
+  /** Keyboard shortcuts on tree rows: Ctrl/Cmd+A selects all, Space toggles, Ctrl/Cmd+Alt+A stages/unstages. */
+  function treeKeys(e: KeyboardEvent) {
+    const target = e.target as HTMLElement | null;
+    const row = target?.closest?.('.tree-file-item') as HTMLElement | null;
+    if (!row || activeTab !== 'commit' || target?.closest('textarea,[contenteditable=true]')) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const a = e.code === 'KeyA' || e.key.toLowerCase() === 'a';
+    const items = selectedItems();
+    const f = visibleFiles.find((x) => rowKey(x) === row.dataset.key);
+    if (!f) return;
+    const targets = items.length && items.some((t) => rowKey(t) === rowKey(f)) ? items : [f];
+    if (mod && a && e.altKey) {
+      if (!e.repeat) updateIndex(targets, e.shiftKey);
+      closeContextMenu();
+    } else if (mod && a && !e.shiftKey) {
+      selectedRows = new Set(rowKeys());
+      anchorKey = row.dataset.key ?? null;
+    } else if (!mod && !e.altKey && e.key === ' ' && target?.tagName !== 'BUTTON') {
+      if (!e.repeat) {
+        if (staging()) updateIndex(targets, f.side === 'staged');
+        else setChecks(targets, !checkedFiles.has(f.path));
+      }
     } else {
-      paths.forEach((p) => checkedFiles.delete(p));
-      checkedFiles = new Set(checkedFiles);
-      vscode.postMessage({ type: 'unstageFiles', payload: paths });
+      return;
     }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
+  function updateMode(mode: 'changelists' | 'staging') {
+    if (mode === displayMode) return;
+    displayMode = mode;
+    selectedRows = new Set();
+    selectedFile = null;
+    anchorKey = null;
+    expandStaged = true;
+    expandUnstaged = true;
+    try { localStorage.setItem('jetgit_commit_display_mode', mode); } catch {}
+    moreOptionsOpen = false;
+    submenuDrilldown = null;
+    moreSubmenu = null;
   }
 
   function handleToggleFolder(folderPath: string, isModule = false) {
@@ -283,10 +436,19 @@
   }
 
   function handleContextMenu(e: MouseEvent, file: CommitFile) {
-    showFileContextMenu(e, file, vscode, () => {
-      // Re-render callback
-      files = [...files];
-    });
+    selectRow(file, e, true);
+    showFileContextMenu(
+      e,
+      file,
+      vscode,
+      () => {
+        // Re-render callback
+        files = [...files];
+      },
+      scope(file),
+      updateIndex,
+      (f) => preview(f),
+    );
   }
 
   function handleSkippedContextMenu(e: MouseEvent, file: SkippedFile) {
@@ -411,13 +573,21 @@
       commitBoxRef?.focusTextarea(true);
       return;
     }
-    const filesToCommit = Array.from(checkedFiles);
+    const filesToCommit = commitTargets();
+    if (!filesToCommit.length) {
+      vscode.postMessage({
+        type: 'workflowWarning',
+        payload: staging() ? 'Stage changes before committing.' : 'Check the files to include in this commit.',
+      });
+      return;
+    }
     vscode.postMessage({
       type: push ? 'commitAndPush' : 'commit',
       payload: {
         message: commitMessage.trim(),
         files: filesToCommit,
         amend: isAmend,
+        mode: displayMode,
       },
     });
   }
@@ -425,7 +595,7 @@
   function handleGenerateAi() {
     if (isGeneratingAi) return;
     isGeneratingAi = true;
-    const filesList = Array.from(checkedFiles);
+    const filesList = commitTargets();
     vscode.postMessage({
       type: 'generateAiCommitMessage',
       payload: { files: filesList },
@@ -513,13 +683,12 @@
           conflicts: [],
         };
 
-        const newChecked = new Set<string>();
-        files.forEach((f) => {
-          if (f.staged && !f.partiallyStaged) {
-            newChecked.add(f.path);
-          }
-        });
-        checkedFiles = newChecked;
+        // Keep the user's commit selection and row selection; only drop entries for files that disappeared.
+        const available = new Set(files.map((f) => f.path));
+        const validKeys = new Set(listRows(files).map(rowKey));
+        checkedFiles = new Set([...checkedFiles].filter((p) => available.has(p)));
+        selectedRows = new Set([...selectedRows].filter((k) => validKeys.has(k)));
+        if (selectedFile && !available.has(selectedFile)) selectedFile = null;
 
         if (!commitMessage && data.defaultCommitMessage) {
           commitMessage = data.defaultCommitMessage;
@@ -539,8 +708,11 @@
       }
       case 'selectFile': {
         const filePath = typeof msg.payload === 'string' ? msg.payload : msg.payload?.filePath;
-        if (filePath && selectedFile !== filePath) {
+        // Follows the review panel's current file (Changes rows only: Staging rows are side-specific).
+        if (filePath && !staging() && selectedFile !== filePath) {
           selectedFile = filePath;
+          selectedRows = new Set([`changes:${filePath}`]);
+          anchorKey = `changes:${filePath}`;
           const isUnversioned = files.some((f) => f.path === filePath && f.isUntracked);
           if (isUnversioned) {
             expandUnversioned = true;
@@ -554,6 +726,12 @@
             }
           });
         }
+        break;
+      }
+      case 'checkReviewFile': {
+        // The review panel's "Include in commit" checkbox was toggled.
+        const f = files.find((x) => x.path === msg.payload.key);
+        if (f && !staging()) setChecks([f], msg.payload.checked);
         break;
       }
       case 'fileDiff': {
@@ -672,6 +850,8 @@
     window.addEventListener('message', handleMessage);
     document.addEventListener('click', handleGlobalClick);
     window.addEventListener('keydown', handleGlobalKeyDown);
+    // Capture phase: row shortcuts (Space, Ctrl+A, Ctrl+Alt+A) run before the global handler.
+    window.addEventListener('keydown', treeKeys, true);
 
     const cleanupTips = initTooltips();
 
@@ -682,6 +862,7 @@
       window.removeEventListener('message', handleMessage);
       document.removeEventListener('click', handleGlobalClick);
       window.removeEventListener('keydown', handleGlobalKeyDown);
+      window.removeEventListener('keydown', treeKeys, true);
       cleanupTips();
     };
   });
@@ -811,12 +992,7 @@
               <div class="as-menu-section-header">Display as</div>
               <div
                 class={`as-menu-item ${displayMode === 'staging' ? 'active' : ''}`}
-                onclick={() => {
-                  displayMode = 'staging';
-                  try { localStorage.setItem('jetgit_commit_display_mode', 'staging'); } catch {}
-                  moreOptionsOpen = false;
-                  submenuDrilldown = null;
-                }}
+                onclick={() => { updateMode('staging'); }}
                 role="menuitemradio"
                 aria-checked={displayMode === 'staging'}
                 tabindex="0"
@@ -832,12 +1008,7 @@
               </div>
               <div
                 class={`as-menu-item ${displayMode === 'changelists' ? 'active' : ''}`}
-                onclick={() => {
-                  displayMode = 'changelists';
-                  try { localStorage.setItem('jetgit_commit_display_mode', 'changelists'); } catch {}
-                  moreOptionsOpen = false;
-                  submenuDrilldown = null;
-                }}
+                onclick={() => { updateMode('changelists'); }}
                 role="menuitemradio"
                 aria-checked={displayMode === 'changelists'}
                 tabindex="0"
@@ -852,6 +1023,20 @@
                 </div>
               </div>
             {:else}
+              <div
+                class="as-menu-item"
+                onmouseenter={() => { moreSubmenu = null; }}
+                onclick={(e) => { e.stopPropagation(); updateMode(displayMode === 'staging' ? 'changelists' : 'staging'); }}
+                onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); updateMode(displayMode === 'staging' ? 'changelists' : 'staging'); } }}
+                role="menuitemcheckbox"
+                aria-checked={displayMode === 'staging'}
+                tabindex="0"
+              >
+                <div class="as-menu-item-left">
+                  <span class="as-menu-check">{displayMode === 'staging' ? '✓' : ''}</span>
+                  <span class="as-menu-label">Enable Staging Area</span>
+                </div>
+              </div>
               <div
                 class={`as-menu-item has-submenu ${moreSubmenu === 'doubleClick' ? 'submenu-open' : ''}`}
                 onmouseenter={(e) => hoverMoreSubmenu('doubleClick', e.currentTarget as HTMLElement)}
@@ -1343,7 +1528,15 @@
       <div class="commit-left-panel" bind:this={leftPanelEl}>
         <div style={`flex: ${splitRatio}; display: flex; flex-direction: column; min-height: 80px; overflow: hidden;`}>
           <ChangesTree
-            files={displayFiles}
+            files={visibleFiles}
+            staging={displayMode === 'staging'}
+            selection={selectedRows}
+            {expandStaged}
+            {expandUnstaged}
+            onToggleStaged={() => { expandStaged = !expandStaged; }}
+            onToggleUnstaged={() => { expandUnstaged = !expandUnstaged; }}
+            onIndex={updateIndex}
+            {scope}
             {skippedFiles}
             {expandSkipped}
             {isLoadingSkipped}
@@ -1401,6 +1594,8 @@
           <CommitBox
             bind:this={commitBoxRef}
             {commitMessage}
+            targetCount={commitTargets().length}
+            staging={displayMode === 'staging'}
             {isAmend}
             {isGeneratingAi}
             {recentMessages}

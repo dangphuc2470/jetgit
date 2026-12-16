@@ -27,7 +27,7 @@
     changelists?: { name: string; files: string[] }[];
     activeChangelist?: string;
     collapsedChangelists?: Set<string>;
-    onSelectFile: (file: CommitFile) => void;
+    onSelectFile: (file: CommitFile, e: MouseEvent) => void;
     onOpenFileDiff: (file: CommitFile) => void;
     onToggleStageFile: (file: CommitFile, checked: boolean) => void;
     onToggleStageFiles: (files: CommitFile[], checked: boolean) => void;
@@ -43,6 +43,17 @@
     onToggleChangelist?: (name: string) => void;
     onChangelistContextMenu?: (e: MouseEvent, name: string, isActive: boolean) => void;
     onMoveFilesToChangelist?: (files: string[], changelist: string) => void;
+    /** Staging Area mode: rows are split into Staged / Unstaged parts and checkboxes become +/- buttons. */
+    staging?: boolean;
+    /** Keys (`side:path`) of the selected rows. */
+    selection?: Set<string>;
+    expandStaged?: boolean;
+    expandUnstaged?: boolean;
+    onToggleStaged?: () => void;
+    onToggleUnstaged?: () => void;
+    onIndex?: (items: CommitFile[], remove: boolean) => void;
+    /** Rows a per-file stage action applies to (the whole selection when the file is selected). */
+    scope?: (file: CommitFile) => CommitFile[];
   }
 
   let {
@@ -84,7 +95,25 @@
     onToggleChangelist,
     onChangelistContextMenu,
     onMoveFilesToChangelist,
+    staging = false,
+    selection = new Set(),
+    expandStaged = true,
+    expandUnstaged = true,
+    onToggleStaged,
+    onToggleUnstaged,
+    onIndex,
+    scope = (file: CommitFile) => [file],
   }: Props = $props();
+
+  /** Stable identity of a tree row: the same file can be listed under both Staged and Unstaged. */
+  function rowKey(f: CommitFile): string {
+    return `${f.side || 'changes'}:${f.path}`;
+  }
+
+  /** Action for a group's +/- button: the group is unstaged when its first row is staged. */
+  function groupRemoves(rows: CommitFile[]): boolean {
+    return rows[0]?.side === 'staged';
+  }
 
   let changesFiles = $derived(
     files
@@ -139,16 +168,11 @@
 
   function getGroupCheckState(groupFiles: CommitFile[]) {
     if (groupFiles.length === 0) return { checked: false, indeterminate: false };
-    const anyPartiallyStaged = groupFiles.some(
-      (f: any) => f.partiallyStaged || (f.totalChanges > 0 && f.stagedChanges > 0 && f.stagedChanges < f.totalChanges)
-    );
-    const allChecked = groupFiles.every((f) => checkedFiles.has(f.path) || (f.staged && !f.partiallyStaged));
-    const someChecked =
-      anyPartiallyStaged ||
-      (!allChecked && groupFiles.some((f: any) => checkedFiles.has(f.path) || f.staged || f.stagedChanges > 0));
+    // Changes mode: a group is checked by the commit selection only, not by git's index state.
+    const count = groupFiles.filter((f) => checkedFiles.has(f.path)).length;
     return {
-      checked: allChecked,
-      indeterminate: someChecked && !allChecked,
+      checked: count === groupFiles.length,
+      indeterminate: count > 0 && count < groupFiles.length,
     };
   }
 
@@ -164,9 +188,8 @@
 </script>
 
 {#snippet fileItem(file: CommitFile, inTree: boolean)}
-  {@const isSelected = selectedFile === file.path}
-  {@const isPartiallyStaged = file.partiallyStaged || ((file as any).totalChanges > 0 && (file as any).stagedChanges > 0 && (file as any).stagedChanges < (file as any).totalChanges)}
-  {@const isChecked = !isPartiallyStaged && (checkedFiles.has(file.path) || (file.staged && !isPartiallyStaged))}
+  {@const isSelected = selection.has(rowKey(file))}
+  {@const isChecked = !staging && checkedFiles.has(file.path)}
   {@const nameColorClass = file.isUntracked || file.status === '?'
     ? 'name-unversioned'
     : file.status === 'A'
@@ -179,12 +202,14 @@
   <div
     class={`file-item tree-file-item ${inTree ? 'in-tree' : 'in-flat'} ${isSelected ? 'selected' : ''}`}
     data-path={file.path}
+    data-key={rowKey(file)}
+    aria-selected={isSelected}
     draggable="true"
     ondragstart={(e) => {
       e.dataTransfer?.setData('text/plain', file.path);
       if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
     }}
-    onclick={() => onSelectFile(file)}
+    onclick={(e) => onSelectFile(file, e)}
     ondblclick={() => onOpenFileDiff(file)}
     oncontextmenu={(e) => onContextMenu(e, file)}
     role="row"
@@ -200,7 +225,8 @@
       type="checkbox"
       class="file-chk tree-chk"
       checked={isChecked}
-      indeterminate={isPartiallyStaged}
+      hidden={staging}
+      title="Include whole file in commit"
       onclick={(e) => e.stopPropagation()}
       onchange={(e) => {
         e.stopPropagation();
@@ -212,10 +238,33 @@
     {#if !inTree && showPaths && file.dir}
       <span class="file-dir">{file.dir}</span>
     {/if}
-    {#if isPartiallyStaged}
-      <span class="file-changes-badge">{(file as any).stagedChanges} of {(file as any).totalChanges} changes</span>
+    {#if staging}
+      <button
+        type="button"
+        class="jet-stage-action"
+        title={groupRemoves([file]) ? 'Unstage file' : 'Stage file'}
+        aria-label={groupRemoves([file]) ? 'Unstage file' : 'Stage file'}
+        onclick={(e) => { e.stopPropagation(); onIndex?.(scope(file), groupRemoves([file])); }}
+        ondblclick={(e) => e.stopPropagation()}
+        onkeydown={(e) => e.stopPropagation()}
+      >{groupRemoves([file]) ? '−' : '+'}</button>
     {/if}
   </div>
+{/snippet}
+
+{#snippet groupStageButton(rows: CommitFile[])}
+  {#if staging && rows.length > 0}
+    {@const remove = groupRemoves(rows)}
+    <button
+      type="button"
+      class="jet-stage-action"
+      title={remove ? 'Unstage all in group' : 'Stage all in group'}
+      aria-label={remove ? 'Unstage all in group' : 'Stage all in group'}
+      onclick={(e) => { e.stopPropagation(); onIndex?.(rows, remove); }}
+      ondblclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => e.stopPropagation()}
+    >{remove ? '−' : '+'}</button>
+  {/if}
 {/snippet}
 
 {#snippet folderNode(node: any, depth: number, groupTitle: string)}
@@ -242,6 +291,7 @@
         class="file-chk tree-chk group-chk"
         checked={checkState.checked}
         indeterminate={checkState.indeterminate}
+        hidden={staging}
         onclick={(e) => e.stopPropagation()}
         onchange={(e) => {
           e.stopPropagation();
@@ -255,6 +305,7 @@
       </span>
       <span class="tree-folder-name">{node.name}</span>
       <span class="tree-folder-count">{allFiles.length} {allFiles.length === 1 ? 'file' : 'files'}</span>
+      {@render groupStageButton(allFiles)}
     </div>
 
     {#if isOpen}
@@ -301,6 +352,7 @@
               class="file-chk tree-chk group-chk repo-chk"
               checked={repoCheckState.checked}
               indeterminate={repoCheckState.indeterminate}
+              hidden={staging}
               onclick={(e) => e.stopPropagation()}
               onchange={(e) => {
                 e.stopPropagation();
@@ -314,6 +366,7 @@
             </span>
             <span class="tree-folder-name repo-name">{rg.name}</span>
             <span class="tree-folder-count">{repoFiles.length} {repoFiles.length === 1 ? 'file' : 'files'}</span>
+            {@render groupStageButton(repoFiles)}
           </div>
 
           {#if isRepoExpanded}
@@ -371,6 +424,8 @@
         class="group-chk"
         checked={checkState.checked}
         indeterminate={checkState.indeterminate}
+        hidden={staging}
+        title="Include files in commit"
         onclick={(e) => e.stopPropagation()}
         onchange={(e) => {
           e.stopPropagation();
@@ -379,6 +434,7 @@
       />
       <span class="group-title">{title}</span>
       <span class="group-count">{groupFiles.length} {groupFiles.length === 1 ? 'file' : 'files'}</span>
+      {@render groupStageButton(groupFiles)}
     </div>
 
     {#if expanded && groupFiles.length > 0}
@@ -531,7 +587,13 @@
 {/snippet}
 
 <div class="file-tree-container" style="flex: 1; height: 100%;">
-  {#if changelists && changelists.length > 0}
+  {#if staging}
+    {@const sortedFiles = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.path.localeCompare(b.path))}
+    {@const stagedRows = sortedFiles.filter((f) => f.side === 'staged')}
+    {@const unstagedRows = sortedFiles.filter((f) => f.side === 'unstaged')}
+    {@render fileGroup('Staged', stagedRows, expandStaged, onToggleStaged ?? (() => {}), true)}
+    {@render fileGroup('Unstaged', unstagedRows, expandUnstaged, onToggleUnstaged ?? (() => {}), false)}
+  {:else if changelists && changelists.length > 0}
     {#each changelists as cl (cl.name)}
       {@const clFiles = changelistFilesMap.get(cl.name) || []}
       {@const isSingleList = !changelists || changelists.length <= 1}
@@ -543,7 +605,7 @@
     {@render fileGroup('Changes', changesFiles, expandChanges, onToggleExpandChanges, true)}
   {/if}
 
-  {#if showIgnoredFiles !== false}
+  {#if !staging && showIgnoredFiles !== false}
     {@render fileGroup('Unversioned Files', unversionedFiles, expandUnversioned, onToggleExpandUnversioned, false)}
   {/if}
 

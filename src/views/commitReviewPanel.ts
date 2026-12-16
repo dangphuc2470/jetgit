@@ -26,6 +26,17 @@ const IMAGE_MIME_MAP: Record<string, { kind: 'binary' | 'svg'; mime: string }> =
   '.svg': { kind: 'svg', mime: 'image/svg+xml' },
 };
 
+/**
+ * The commit panel that opened this review. When set (Changes tree, not Staging Area),
+ * the review's "Include in commit" checkbox is kept in sync with the tree selection.
+ */
+export interface ReviewWorkflowOwner {
+  displayMode: string;
+  commitSelection?: Set<string>;
+  fileRepoMap: Map<string, { relativePath: string; gitService: GitService }>;
+  postToWebview(message: { type: 'checkReviewFile'; payload: { key: string; checked: boolean } }): void;
+}
+
 export class CommitReviewPanel {
   public static currentPanel: CommitReviewPanel | undefined;
   public static readonly viewType = 'jetgit.commitReview';
@@ -37,6 +48,8 @@ export class CommitReviewPanel {
   private filesList: string[] = [];
   private isReadOnly = false;
   private revisions?: ReviewRevisions;
+  private keepListFocus = false;
+  private workflowOwner: ReviewWorkflowOwner | null = null;
   private lastLoadedState?: {
     filePath: string;
     diff: string;
@@ -91,12 +104,16 @@ export class CommitReviewPanel {
     readOnly = false,
     revisions?: ReviewRevisions,
     log?: vscode.OutputChannel,
+    preserveFocus = false,
+    owner: ReviewWorkflowOwner | null = null,
   ): CommitReviewPanel {
     const fileName = path.basename(filePath);
     if (log) {
       log.appendLine(`[CommitReviewPanel] createOrShow: ${filePath}, hasCurrentPanel=${Boolean(CommitReviewPanel.currentPanel)}`);
     }
     if (CommitReviewPanel.currentPanel) {
+      CommitReviewPanel.currentPanel.keepListFocus = preserveFocus;
+      CommitReviewPanel.currentPanel.workflowOwner = owner;
       CommitReviewPanel.currentPanel.gitService = gitService;
       if (onStageChange) {
         CommitReviewPanel.currentPanel.onStageChange = onStageChange;
@@ -106,7 +123,7 @@ export class CommitReviewPanel {
       CommitReviewPanel.currentPanel.log = log || CommitReviewPanel.currentPanel.log;
       CommitReviewPanel.currentPanel.panel.title = `Diff: ${fileName}`;
       const targetCol = CommitReviewPanel.currentPanel.panel.viewColumn || vscode.ViewColumn.One;
-      CommitReviewPanel.currentPanel.panel.reveal(targetCol, false);
+      CommitReviewPanel.currentPanel.panel.reveal(targetCol, preserveFocus);
       CommitReviewPanel.currentPanel.loadFile(filePath, filesList, readOnly, undefined, true);
       return CommitReviewPanel.currentPanel;
     }
@@ -115,7 +132,7 @@ export class CommitReviewPanel {
     const panel = vscode.window.createWebviewPanel(
       CommitReviewPanel.viewType,
       `Diff: ${fileName}`,
-      targetCol,
+      { viewColumn: targetCol, preserveFocus },
       {
         enableScripts: true,
         retainContextWhenHidden: true,
@@ -134,8 +151,34 @@ export class CommitReviewPanel {
       revisions,
       log,
     );
+    CommitReviewPanel.currentPanel.keepListFocus = preserveFocus;
+    CommitReviewPanel.currentPanel.workflowOwner = owner;
     CommitReviewPanel.currentPanel.loadFile(filePath, filesList, readOnly, undefined, true);
     return CommitReviewPanel.currentPanel;
+  }
+
+  public get readOnlyMode(): boolean {
+    return this.isReadOnly;
+  }
+
+  /** Pushes the current Changes-tree checkbox state to the review webview when `owner` controls this panel. */
+  public refreshSelection(owner: ReviewWorkflowOwner): void {
+    if (this.workflowOwner !== owner) return;
+    this.panel.webview.postMessage({ type: 'commitSelection', payload: this.selectionInfo() });
+  }
+
+  /** Current selection state of the reviewed file in the Changes tree, or null when not applicable. */
+  private selectionInfo(): { path: string; key?: string; checked: boolean } | null {
+    const owner = this.workflowOwner;
+    if (!owner || owner.displayMode === 'staging' || this.isReadOnly) return null;
+    const match = [...owner.fileRepoMap.entries()].find(
+      ([, m]) => m.gitService === this.gitService && m.relativePath === this.currentFilePath,
+    );
+    return {
+      path: this.currentFilePath,
+      key: match?.[0],
+      checked: Boolean(match && owner.commitSelection?.has(match[0])),
+    };
   }
 
   public focusAndJumpDiff(direction = 1, fromFileList = false): void {
@@ -348,6 +391,9 @@ export class CommitReviewPanel {
         };
       }
 
+      // A newer loadFile() may have switched files while this one was awaiting git output.
+      if (this.currentFilePath !== filePath) return;
+
       const isSameFile = this.lastLoadedState && this.lastLoadedState.filePath === filePath;
       const isUnchanged = isSameFile &&
         this.lastLoadedState!.diff === diff &&
@@ -391,6 +437,8 @@ export class CommitReviewPanel {
           currentFileIndex: currentFileIndex !== -1 ? currentFileIndex : 0,
           readOnly: this.isReadOnly,
           focusTarget,
+          selection: this.selectionInfo(),
+          keepListFocus: this.keepListFocus,
         },
       });
       if (this.log) {
@@ -435,7 +483,19 @@ export class CommitReviewPanel {
         }
         break;
       }
+      case 'checkReviewFile': {
+        const info = this.selectionInfo();
+        if (info?.key && info.path === msg.payload?.path) {
+          this.workflowOwner?.postToWebview({
+            type: 'checkReviewFile',
+            payload: { key: info.key, checked: Boolean(msg.payload.checked) },
+          });
+        }
+        break;
+      }
       case 'updateBlockStage': {
+        // In Changes-tree mode, the inclusion checkbox owns the file; block staging is disabled.
+        if (this.selectionInfo()) break;
         const { filePath, stagedContent, stagedCount, totalCount } = msg.payload;
         try {
           if (stagedCount === 0) {

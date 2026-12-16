@@ -14,6 +14,10 @@
     onGenerateAi: () => void;
     onCommit: () => void;
     onCommitAndPush: () => void;
+    /** Number of files the commit will include; shown in the Commit button label. */
+    targetCount?: number;
+    /** Staging Area mode commits the index; Changes mode commits the checked files. */
+    staging?: boolean;
   }
 
   let {
@@ -31,7 +35,15 @@
     onGenerateAi,
     onCommit,
     onCommitAndPush,
+    targetCount = 0,
+    staging = false,
   }: Props = $props();
+
+  let commitHint = $derived(
+    staging
+      ? 'Commit staged changes only'
+      : 'Commit only checked files, including all their local changes'
+  );
 
   let textareaEl: HTMLTextAreaElement | null = $state(null);
 
@@ -146,8 +158,8 @@
 
   <div class="commit-actions-bar">
     <div class="action-buttons-group">
-      <button type="button" class="btn-commit-primary" id="btn-commit" title="Commit" onclick={onCommit}>Commit</button>
-      <button type="button" class="btn-commit-secondary" id="btn-commit-push" title="Commit and Push..." onclick={onCommitAndPush}>Commit and Push...</button>
+      <button type="button" class="btn-commit-primary" id="btn-commit" title={commitHint} onclick={onCommit}>Commit{targetCount ? ` (${targetCount})` : ''}</button>
+      <button type="button" class="btn-commit-secondary" id="btn-commit-push" title={commitHint} onclick={onCommitAndPush}>Commit and Push...</button>
     </div>
     <div class="commit-gear-wrapper">
       <button

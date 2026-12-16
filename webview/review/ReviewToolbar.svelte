@@ -9,6 +9,8 @@
     highlightWords: boolean;
     isMasterChecked: boolean;
     isMasterIndeterminate: boolean;
+    /** True when the file's inclusion in the commit is driven by the Changes tree. */
+    selecting?: boolean;
     onToggleHighlightWords: () => void;
     onPrevDiff: () => void;
     onNextDiff: () => void;
@@ -34,6 +36,7 @@
     highlightWords,
     isMasterChecked,
     isMasterIndeterminate,
+    selecting = false,
     onToggleHighlightWords,
     onPrevDiff,
     onNextDiff,
@@ -164,7 +167,7 @@
         </button>
       {/if}
 
-      <label class="current-version-label" data-tooltip="Stage / Unstage entire file">
+      <label class="current-version-label" data-tooltip={selecting ? "Include whole file in commit" : "Stage / Unstage entire file"}>
         <span class="studio-chk-wrap">
           <input
             type="checkbox"
@@ -182,7 +185,7 @@
             </svg>
           </span>
         </span>
-        <span>Current version</span>
+        <span>{selecting ? "Include in commit" : "Current version"}</span>
       </label>
     {/if}
 

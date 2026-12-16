@@ -11,6 +11,15 @@ export interface CommitFile {
   partiallyStaged?: boolean;
   totalChanges?: number;
   stagedChanges?: number;
+  /** Porcelain index (X) and worktree (Y) status codes from `git status`. */
+  indexStatus?: string;
+  workStatus?: string;
+  origPath?: string;
+  /**
+   * Set only in Staging Area mode, where one git file can appear twice (staged and unstaged parts).
+   * `changes` is the default Changes-tree row.
+   */
+  side?: 'staged' | 'unstaged' | 'untracked' | 'changes';
 }
 
 export interface HunkLine {

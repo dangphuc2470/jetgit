@@ -2736,3 +2736,37 @@ body.vscode-high-contrast-light .image-checkerboard {
     linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.06) 75%),
     linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.06) 75%);
 }
+
+/* Staging Area / Changes selection additions */
+.file-tree-container input[hidden],
+.jet-stage-action[hidden] {
+  display: none !important;
+}
+
+.tree-file-item {
+  user-select: none;
+}
+
+.jet-stage-action {
+  flex: 0 0 20px;
+  margin-left: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--vscode-foreground);
+  cursor: pointer;
+  font: 18px/20px system-ui;
+  border-radius: 4px;
+  text-align: center;
+}
+
+.jet-stage-action:hover,
+.jet-stage-action:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground, #41464d);
+}
+
+/* While the review panel is bound to the Changes tree, block-level staging controls are disabled. */
+.jet-select-file .gutter-block-control,
+.jet-select-file #btn-tick-all {
+  display: none !important;
+}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { highlightCode, computeWordDiff } from "../shared/syntaxHighlight";
-  import type { ExtensionToReviewMessage, ImageDiffData } from "../shared/protocol";
+  import type { ExtensionToReviewMessage, ImageDiffData, ReviewSelectionInfo } from "../shared/protocol";
   import { getVsCodeApi } from "$shared/vscodeApi";
   import { LINE_HEIGHT, state as reviewState, runtime, undoStack, redoStack } from "./state";
   import type { DiffBlock } from "./types";
@@ -91,6 +91,26 @@
       ? false
       : stagedBlocksCount > 0 && stagedBlocksCount < totalBlocksCount
   );
+
+  // Set when the review was opened from the Changes tree: the file-level checkbox then means
+  // "include in commit" (owned by the commit panel) instead of Staging Area stage/unstage.
+  let selection = $state<ReviewSelectionInfo | null>(null);
+  let isSelecting = $derived(selection !== null);
+  let masterChecked = $derived(selection ? selection.checked : isMasterChecked);
+  let masterIndeterminate = $derived(selection ? false : isMasterIndeterminate);
+
+  function toggleSelection(): boolean {
+    if (!selection) return false;
+    const checked = !selection.checked;
+    selection = { ...selection, checked };
+    vscode.postMessage({ type: "checkReviewFile", payload: { path: filePath, checked } });
+    return true;
+  }
+
+  function syncSelection(info: ReviewSelectionInfo | null | undefined) {
+    selection = info || null;
+    document.body.classList.toggle("jet-select-file", !!info);
+  }
 
   let leftLineMap = $derived.by(() => {
     const map: Record<number, DiffBlock> = {};
@@ -243,6 +263,7 @@
   }
 
   function handleToggleStageBlock(block: DiffBlock, checked: boolean) {
+    if (selection) return;
     block.staged = checked;
     blocks = [...blocks];
     reviewState.blocks = blocks;
@@ -263,6 +284,7 @@
   }
 
   function handleToggleMasterStage() {
+    if (toggleSelection()) return;
     const nextChecked = !isMasterChecked;
 
     if (imageDiff?.kind === 'binary') {
@@ -299,6 +321,7 @@
   }
 
   function handleTickAll() {
+    if (toggleSelection()) return;
     const anyUnstaged = blocks.some((b) => !b.staged);
     const targetCheck = anyUnstaged;
     for (const b of blocks) {
@@ -847,7 +870,12 @@
     if (!msg || !msg.type) return;
 
     switch (msg.type) {
+      case "commitSelection": {
+        if (!msg.payload || msg.payload.path === filePath) syncSelection(msg.payload);
+        break;
+      }
       case "fileDiff": {
+        syncSelection(msg.payload.selection);
         hideDiffNavigationHint();
         const data = msg.payload;
         const isSameFile = (filePath && filePath === (data.path || ""));
@@ -924,8 +952,11 @@
               const targetIdx = targetDir > 0 ? 0 : blocks.length - 1;
               jumpToBlock(targetIdx, false);
               highlightActiveBlock(blocks[targetIdx].id);
-              window.focus();
-              rightPaneEl?.focus();
+              // Opening from the Changes tree keeps keyboard focus on the file list.
+              if (!data.keepListFocus) {
+                window.focus();
+                rightPaneEl?.focus();
+              }
             }
           }
         });
@@ -1142,8 +1173,9 @@
     hasNext={currentFileIndex < filesList.length - 1}
     {readOnly}
     {highlightWords}
-    {isMasterChecked}
-    {isMasterIndeterminate}
+    isMasterChecked={masterChecked}
+    isMasterIndeterminate={masterIndeterminate}
+    selecting={isSelecting}
     onToggleHighlightWords={() => { highlightWords = !highlightWords; }}
     onPrevDiff={() => jumpDiff(-1, vscode)}
     onNextDiff={() => jumpDiff(1, vscode)}

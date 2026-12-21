@@ -593,7 +593,14 @@
       rItems.push({ isDivider: true, label: "" });
       rItems.push({
         label: "Delete",
-        onClick: () => closeAndRun(() => postMessage("deleteBranch", targetRemoteBranch))
+        onClick: () => closeAndRun(() => {
+          const remoteInfo = branches.find((b) => b.remote && b.name === targetRemoteBranch);
+          postMessage("deleteBranch", {
+            branch: targetRemoteBranch,
+            isRemote: true,
+            remote: remoteInfo?.remote
+          });
+        })
       });
       return rItems;
     };
@@ -970,7 +977,12 @@
         disabled: !canDelete,
         onClick: () => {
           if (canDelete) {
-            postMessage("deleteBranch", deleteTarget);
+            const targetInfo = branches.find((b) => b.name === deleteTarget);
+            postMessage("deleteBranch", {
+              branch: deleteTarget,
+              isRemote: !!targetInfo?.remote,
+              remote: targetInfo?.remote
+            });
           }
         }
       },

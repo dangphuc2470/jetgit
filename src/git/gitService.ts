@@ -360,6 +360,18 @@ export class GitService {
     await this.exec(['branch', force ? '-D' : '-d', name]);
   }
 
+  async deleteRemoteBranch(remote: string, branchName: string): Promise<void> {
+    try {
+      await this.exec(['push', remote, '--delete', branchName]);
+    } catch (err: any) {
+      if (err?.message && err.message.includes('remote ref does not exist')) {
+        await this.exec(['branch', '-rd', `${remote}/${branchName}`]);
+        return;
+      }
+      throw err;
+    }
+  }
+
   async renameBranch(oldName: string, newName: string): Promise<void> {
     await this.exec(['branch', '-m', oldName, newName]);
   }

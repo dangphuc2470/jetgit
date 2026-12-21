@@ -289,7 +289,7 @@ export type GraphToExtensionMessage =
   | { type: 'checkout'; payload: string | { branch: string; name?: string; force?: boolean } }
   | { type: 'checkoutCommit'; payload: { hash: string } }
   | { type: 'createBranch'; payload: { name: string; target?: string; checkout?: boolean } }
-  | { type: 'deleteBranch'; payload: { branch: string; force?: boolean } }
+  | { type: 'deleteBranch'; payload: string | { branch: string; isRemote?: boolean; remote?: string; force?: boolean } }
   | { type: 'merge'; payload: { branch: string } }
   | { type: 'rebase'; payload: { branch: string } }
   | { type: 'cherryPick'; payload: { hash: string } }

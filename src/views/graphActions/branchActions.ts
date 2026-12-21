@@ -85,13 +85,80 @@ export async function handleBranchAction(
     }
 
     case 'deleteBranch': {
-      const ref = payload as string;
+      const req = typeof payload === 'string'
+        ? { branch: payload }
+        : ((payload || {}) as { branch?: string; isRemote?: boolean; remote?: string; force?: boolean });
+      const ref = req.branch;
+      if (!ref) return true;
+
+      const resolveRemoteTarget = async (): Promise<{ remote: string; branchName: string } | null> => {
+        if (req.remote && ref.startsWith(`${req.remote}/`)) {
+          return { remote: req.remote, branchName: ref.slice(req.remote.length + 1) };
+        }
+        try {
+          const remotes = await gitService.getRemotes();
+          const sorted = [...remotes].sort((a, b) => b.length - a.length);
+          const matchedRemote = sorted.find((r) => ref.startsWith(`${r}/`));
+          if (matchedRemote) {
+            return { remote: matchedRemote, branchName: ref.slice(matchedRemote.length + 1) };
+          }
+        } catch {
+          // ignore and fallback below
+        }
+        if (req.isRemote) {
+          const slashIdx = ref.indexOf('/');
+          if (slashIdx !== -1) {
+            return { remote: ref.slice(0, slashIdx), branchName: ref.slice(slashIdx + 1) };
+          }
+        }
+        return null;
+      };
+
+      const executeRemoteDelete = async (remote: string, branchName: string) => {
+        const confirm = await vscode.window.showWarningMessage(
+          `Delete remote branch '${ref}'? This will delete '${branchName}' on remote '${remote}'.`,
+          { modal: true },
+          'Delete',
+        );
+        if (confirm !== 'Delete') return;
+        try {
+          await taskManager.runTask(
+            `Deleting remote branch '${ref}'...`,
+            async () => {
+              await gitService.deleteRemoteBranch(remote, branchName);
+              return `Deleted remote branch '${ref}'`;
+            },
+          );
+          host.loadInitialData();
+        } catch (e: any) {
+          vscode.window.showErrorMessage(`Delete failed: ${e.message}`);
+        }
+      };
+
+      if (req.isRemote) {
+        const target = await resolveRemoteTarget();
+        if (target) {
+          await executeRemoteDelete(target.remote, target.branchName);
+        } else {
+          vscode.window.showErrorMessage(`Delete failed: Could not determine remote for '${ref}'.`);
+        }
+        return true;
+      }
+
       try {
-        await gitService.deleteBranch(ref);
+        await gitService.deleteBranch(ref, !!req.force);
         taskManager.notifyInfo(`Deleted branch '${ref}'`);
         host.loadInitialData();
       } catch (err: any) {
-        if (err.message && (err.message.includes('not fully merged') || err.message.includes('not merged'))) {
+        const msg = err?.message || '';
+        if (msg.includes('not found') || msg.includes('Did you forget --remote?')) {
+          const target = await resolveRemoteTarget();
+          if (target) {
+            await executeRemoteDelete(target.remote, target.branchName);
+            return true;
+          }
+        }
+        if (msg.includes('not fully merged') || msg.includes('not merged')) {
           const force = await vscode.window.showWarningMessage(
             `Branch '${ref}' is not fully merged. Do you want to force delete it?`,
             { modal: true },
@@ -107,7 +174,7 @@ export async function handleBranchAction(
             }
           }
         } else {
-          vscode.window.showErrorMessage(`Delete failed: ${err.message}`);
+          vscode.window.showErrorMessage(`Delete failed: ${msg}`);
         }
       }
       return true;

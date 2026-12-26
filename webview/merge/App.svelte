@@ -3,7 +3,13 @@
   import { highlightCode, tokenize } from "$shared/syntaxHighlight";
   import { postMessage } from "$shared/vscodeApi";
   import type { ConflictHunk, ExtensionToMergeMessage } from "$shared/protocol";
-  import { applyAllNonConflicting } from "$mergeResolveUtil";
+  import {
+    applyNonConflictingForSide,
+    hasNonConflictingForSide,
+    hasSimpleConflicts,
+    resolveSimpleConflicts,
+    type NonConflictingSide,
+  } from "$mergeResolveUtil";
   import MergeToolbar from "./MergeToolbar.svelte";
 
   const LINE_HEIGHT = 20;
@@ -37,6 +43,9 @@
     extraClass: string;
     editable?: boolean;
     hunkId?: number;
+    gutterMarker?: "insert" | "modify" | "conflict";
+    isMarkerStart?: boolean;
+    isMarkerEnd?: boolean;
   }
 
   function buildInlineDiffPair(
@@ -82,7 +91,11 @@
   interface RibbonItem {
     id: number;
     leftD: string;
+    leftTopD: string;
+    leftBottomD: string;
     rightD: string;
+    rightTopD: string;
+    rightBottomD: string;
     leftRibbonClass: string;
     rightRibbonClass: string;
     showLeft: boolean;
@@ -93,6 +106,7 @@
     chosen: "yours" | "theirs" | "custom" | "ignored" | null;
     leftStatus: "pending" | "accepted" | "ignored";
     rightStatus: "pending" | "accepted" | "ignored";
+    changeKind: "conflict" | "insert" | "modify";
   }
 
   let filePath = $state("");
@@ -115,9 +129,22 @@
   let sLeft = $state(0);
   let sCenter = $state(0);
   let sRight = $state(0);
+  let activeMarkerHunkId = $state<number | null>(null);
 
   let remainingConflicts = $derived(
     conflictBlocks.filter((b) => !b.resolved && b.changeKind === "conflict").length
+  );
+
+  let currentHunksList = $derived(conflictBlocks.map((b) => b.hunk));
+  let canApplyLeft = $derived(hasNonConflictingForSide(currentHunksList, "left"));
+  let canApplyAll = $derived(hasNonConflictingForSide(currentHunksList, "all"));
+  let canApplyRight = $derived(hasNonConflictingForSide(currentHunksList, "right"));
+  let canResolveSimple = $derived(hasSimpleConflicts(currentHunksList));
+
+  let activeMarkerBlock = $derived(
+    activeMarkerHunkId !== null
+      ? conflictBlocks.find((b) => b.id === activeMarkerHunkId) || null
+      : null
   );
 
   function getSideRibbonClass(
@@ -147,12 +174,16 @@
       const cy2 = b.centerCount === 0 ? cy1 + 2 : b.centerEnd * LINE_HEIGHT - sCenter;
 
       const leftD = `M 0,${ly1} L 6,${ly1} C 16,${ly1} ${W - 16},${cy1} ${W - 6},${cy1} L ${W},${cy1} L ${W},${cy2} L ${W - 6},${cy2} C ${W - 16},${cy2} 16,${ly2} 6,${ly2} L 0,${ly2} Z`;
+      const leftTopD = `M 0,${ly1} L 6,${ly1} C 16,${ly1} ${W - 16},${cy1} ${W - 6},${cy1} L ${W},${cy1}`;
+      const leftBottomD = `M 0,${ly2} L 6,${ly2} C 16,${ly2} ${W - 16},${cy2} ${W - 6},${cy2} L ${W},${cy2}`;
 
       // Center <- Right
       const ry1 = (b.rightStart - 1) * LINE_HEIGHT - sRight;
       const ry2 = b.rightCount === 0 ? ry1 + 2 : b.rightEnd * LINE_HEIGHT - sRight;
 
       const rightD = `M 0,${cy1} L 6,${cy1} C 16,${cy1} ${W - 16},${ry1} ${W - 6},${ry1} L ${W},${ry1} L ${W},${ry2} L ${W - 6},${ry2} C ${W - 16},${ry2} 16,${cy2} 6,${cy2} L 0,${cy2} Z`;
+      const rightTopD = `M 0,${cy1} L 6,${cy1} C 16,${cy1} ${W - 16},${ry1} ${W - 6},${ry1} L ${W},${ry1}`;
+      const rightBottomD = `M 0,${cy2} L 6,${cy2} C 16,${cy2} ${W - 16},${ry2} ${W - 6},${ry2} L ${W},${ry2}`;
 
       const showLeft = b.activeSide === "yours" || b.activeSide === "both";
       const showRight = b.activeSide === "theirs" || b.activeSide === "both";
@@ -166,7 +197,11 @@
       items.push({
         id: b.id,
         leftD,
+        leftTopD,
+        leftBottomD,
         rightD,
+        rightTopD,
+        rightBottomD,
         leftRibbonClass,
         rightRibbonClass,
         showLeft,
@@ -177,6 +212,7 @@
         chosen: b.chosen,
         leftStatus: b.leftStatus,
         rightStatus: b.rightStatus,
+        changeKind: b.changeKind,
       });
     }
 
@@ -214,21 +250,27 @@
             : changeKind === "modify"
               ? "line-modify"
               : "line-conflict";
-        const resolvedLineClass =
-          changeKind === "modify" ? "line-modify-resolved" : "line-conflict-resolved";
+        const resolvedToneClass =
+          changeKind === "insert"
+            ? "resolved-insert"
+            : changeKind === "modify"
+              ? "resolved-modify"
+              : "resolved-conflict";
 
-        const leftLineClass =
-          hunk.leftStatus === "accepted"
-            ? resolvedLineClass
-            : hunk.leftStatus === "ignored"
-              ? ""
-              : pendingLineClass;
-        const rightLineClass =
-          hunk.rightStatus === "accepted"
-            ? resolvedLineClass
-            : hunk.rightStatus === "ignored"
-              ? ""
-              : pendingLineClass;
+        const getSideLineClass = (
+          status: "pending" | "accepted" | "ignored" | undefined,
+          idx: number,
+          len: number,
+        ): string => {
+          if (status === "accepted") {
+            const parts = [resolvedToneClass];
+            if (idx === 0) parts.push("line-resolved-top");
+            if (idx === len - 1) parts.push("line-resolved-bottom");
+            return parts.join(" ");
+          }
+          if (status === "ignored") return "";
+          return pendingLineClass;
+        };
 
         const centerLinesToRender =
           hunk.resultLines !== undefined && hunk.resultLines !== null
@@ -270,13 +312,25 @@
 
         const leftStart = leftNo;
         for (let i = 0; i < yLines.length; i++) {
-          nextLeft.push({ id: lineIdCounter++, lineNo: leftNo++, text: yLines[i], html: leftHtmlList[i], extraClass: leftLineClass });
+          nextLeft.push({
+            id: lineIdCounter++,
+            lineNo: leftNo++,
+            text: yLines[i],
+            html: leftHtmlList[i],
+            extraClass: getSideLineClass(hunk.leftStatus, i, yLines.length),
+          });
         }
         const leftEnd = leftNo - 1;
 
         const rightStart = rightNo;
         for (let i = 0; i < tLines.length; i++) {
-          nextRight.push({ id: lineIdCounter++, lineNo: rightNo++, text: tLines[i], html: rightHtmlList[i], extraClass: rightLineClass });
+          nextRight.push({
+            id: lineIdCounter++,
+            lineNo: rightNo++,
+            text: tLines[i],
+            html: rightHtmlList[i],
+            extraClass: getSideLineClass(hunk.rightStatus, i, tLines.length),
+          });
         }
         const rightEnd = rightNo - 1;
 
@@ -284,14 +338,30 @@
         const leftHandled = hunk.leftStatus !== "pending";
         const rightHandled = hunk.rightStatus !== "pending";
         const isResolved = Boolean(hunk.resolved || (leftHandled && rightHandled));
-
-        const centerClass = isResolved
-          ? hunk.chosen === "ignored"
-            ? ""
-            : resolvedLineClass
-          : pendingLineClass;
+        const hasResultChange =
+          hunk.leftStatus === "accepted" ||
+          hunk.rightStatus === "accepted" ||
+          hunk.chosen === "custom";
+        const markerKind: "insert" | "modify" | "conflict" | undefined = hasResultChange
+          ? changeKind === "insert"
+            ? "insert"
+            : changeKind === "modify"
+              ? "modify"
+              : "conflict"
+          : undefined;
 
         for (let i = 0; i < centerLinesToRender.length; i++) {
+          let centerClass = pendingLineClass;
+          if (isResolved) {
+            if (hunk.chosen === "ignored") {
+              centerClass = "";
+            } else {
+              const parts = [resolvedToneClass];
+              if (i === 0) parts.push("line-resolved-top");
+              if (i === centerLinesToRender.length - 1) parts.push("line-resolved-bottom");
+              centerClass = parts.join(" ");
+            }
+          }
           nextCenter.push({
             id: lineIdCounter++,
             lineNo: centerNo++,
@@ -300,6 +370,9 @@
             extraClass: centerClass,
             editable: true,
             hunkId: hunk.id,
+            gutterMarker: markerKind,
+            isMarkerStart: markerKind !== undefined && i === 0,
+            isMarkerEnd: markerKind !== undefined && i === centerLinesToRender.length - 1,
           });
         }
         const centerCount = centerLinesToRender.length;
@@ -379,19 +452,6 @@
     rebuildLines();
   }
 
-  function revertLeft(id: number) {
-    const hunk = hunks.find((h) => h.id === id);
-    if (!hunk) return;
-    hunk.leftStatus = "pending";
-    if (hunk.rightStatus === "accepted") {
-      hunk.resultLines = [...(hunk.theirsLines || [])];
-    } else {
-      hunk.resultLines = [...(hunk.baseLines || [])];
-    }
-    updateHunkResolved(hunk);
-    rebuildLines();
-  }
-
   function acceptRight(id: number) {
     const hunk = hunks.find((h) => h.id === id);
     if (!hunk) return;
@@ -420,32 +480,66 @@
     rebuildLines();
   }
 
-  function revertRight(id: number) {
+  function revertHunk(id: number) {
     const hunk = hunks.find((h) => h.id === id);
     if (!hunk) return;
-    hunk.rightStatus = "pending";
-    if (hunk.leftStatus === "accepted") {
-      hunk.resultLines = [...(hunk.yoursLines || [])];
+    if (hunk.activeSide === "yours") {
+      hunk.leftStatus = "pending";
+      hunk.rightStatus = "ignored";
+    } else if (hunk.activeSide === "theirs") {
+      hunk.leftStatus = "ignored";
+      hunk.rightStatus = "pending";
     } else {
-      hunk.resultLines = [...(hunk.baseLines || [])];
+      hunk.leftStatus = "pending";
+      hunk.rightStatus = "pending";
     }
-    updateHunkResolved(hunk);
+    hunk.resolved = false;
+    hunk.chosen = null;
+    hunk.resultLines = [...(hunk.baseLines || [])];
+    activeMarkerHunkId = null;
     rebuildLines();
   }
 
-  function handleApplyNonConflicting() {
-    const { resolvedCount } = applyAllNonConflicting(hunks);
+  function toggleMarkerPopup(hunkId: number, e: MouseEvent) {
+    e.stopPropagation();
+    activeMarkerHunkId = activeMarkerHunkId === hunkId ? null : hunkId;
+  }
+
+  function copyBaseText(hunkId: number) {
+    const hunk = hunks.find((h) => h.id === hunkId);
+    if (!hunk) return;
+    const text = (hunk.baseLines || []).join("\n");
+    navigator.clipboard?.writeText(text).catch(() => {});
+    activeMarkerHunkId = null;
+  }
+
+  function scrollToFirstUnresolved() {
+    const firstUnresolved = conflictBlocks.findIndex((b) => !b.resolved);
+    if (firstUnresolved !== -1) {
+      currentConflictIndex = firstUnresolved;
+      const target = conflictBlocks[currentConflictIndex];
+      if (target && centerEditor) {
+        const targetY = Math.max(0, (target.centerStart - 4) * LINE_HEIGHT);
+        centerEditor.scrollTo({ top: targetY, behavior: "smooth" });
+      }
+    }
+  }
+
+  function handleApplyNonConflicting(side: NonConflictingSide) {
+    activeMarkerHunkId = null;
+    const { resolvedCount } = applyNonConflictingForSide(hunks, side);
     rebuildLines();
     if (resolvedCount > 0) {
-      const firstUnresolved = conflictBlocks.findIndex((b) => !b.resolved);
-      if (firstUnresolved !== -1) {
-        currentConflictIndex = firstUnresolved;
-        const target = conflictBlocks[currentConflictIndex];
-        if (target && centerEditor) {
-          const targetY = Math.max(0, (target.centerStart - 4) * LINE_HEIGHT);
-          centerEditor.scrollTo({ top: targetY, behavior: "smooth" });
-        }
-      }
+      scrollToFirstUnresolved();
+    }
+  }
+
+  function handleResolveSimpleConflicts() {
+    activeMarkerHunkId = null;
+    const { resolvedCount } = resolveSimpleConflicts(hunks);
+    rebuildLines();
+    if (resolvedCount > 0) {
+      scrollToFirstUnresolved();
     }
   }
 
@@ -577,7 +671,7 @@
       curLine.text = leftText;
       currentEl.textContent = leftText;
       if (isPlaceholder) {
-        curLine.extraClass = "line-conflict-resolved";
+        curLine.extraClass = "";
       }
 
       if (curLine.hunkId) {
@@ -597,7 +691,7 @@
         }
       }
 
-      const nextClass = isPlaceholder ? "line-conflict-resolved" : curLine.extraClass;
+      const nextClass = isPlaceholder ? "" : curLine.extraClass;
       const newLine: RenderLine = {
         id: lineIdCounter++,
         lineNo: 0,
@@ -605,6 +699,7 @@
         extraClass: nextClass,
         editable: true,
         hunkId: curLine.hunkId,
+        gutterMarker: curLine.gutterMarker,
       };
 
       centerLines.splice(idx + 1, 0, newLine);
@@ -715,7 +810,8 @@
       centerLines[idx].text = text;
       centerLines[idx].html = undefined;
       if (centerLines[idx].extraClass.includes("line-conflict")) {
-        centerLines[idx].extraClass = "line-conflict-resolved";
+        centerLines[idx].extraClass = "";
+        centerLines[idx].gutterMarker = "conflict";
         if (centerLines[idx].hunkId) {
           const hunk = hunks.find((h) => h.id === centerLines[idx].hunkId);
           if (hunk) {
@@ -869,7 +965,11 @@
         handleApply();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        handleCancel();
+        if (activeMarkerHunkId !== null) {
+          activeMarkerHunkId = null;
+        } else {
+          handleCancel();
+        }
       }
     };
 
@@ -899,14 +999,21 @@
   });
 </script>
 
-<div class="merge-editor-container">
+<div class="merge-editor-container" onclick={() => { activeMarkerHunkId = null; }}>
   <!-- Top Toolbar -->
   <MergeToolbar
     {filePath}
     {remainingConflicts}
+    {canApplyLeft}
+    {canApplyAll}
+    {canApplyRight}
+    {canResolveSimple}
     onPrev={() => jumpConflict(-1)}
     onNext={() => jumpConflict(1)}
-    onApplyNonConflicting={handleApplyNonConflicting}
+    onApplyNonConflictingLeft={() => handleApplyNonConflicting("left")}
+    onApplyNonConflictingAll={() => handleApplyNonConflicting("all")}
+    onApplyNonConflictingRight={() => handleApplyNonConflicting("right")}
+    onResolveSimpleConflicts={handleResolveSimpleConflicts}
     onApply={handleApply}
     onCancel={handleCancel}
   />
@@ -947,48 +1054,38 @@
       <svg class="gutter-svg">
         {#each ribbons as ribbon}
           {#if ribbon.showLeft}
-            <path d={ribbon.leftD} class={ribbon.leftRibbonClass} data-id={ribbon.id} />
+            {#if ribbon.leftStatus === "pending"}
+              <path d={ribbon.leftD} class={ribbon.leftRibbonClass} data-id={ribbon.id} />
+            {:else if ribbon.leftStatus === "accepted"}
+              <path d={ribbon.leftTopD} class={`resolved-edge ${ribbon.changeKind}`} />
+              <path d={ribbon.leftBottomD} class={`resolved-edge ${ribbon.changeKind}`} />
+            {/if}
           {/if}
         {/each}
       </svg>
       <div class="gutter-controls">
         {#each ribbons as ribbon}
-          {#if ribbon.showLeft}
-            {#if ribbon.leftStatus === "pending"}
-              <button
-                class="block-btn accept-left-btn"
-                style={`top: ${ribbon.leftBtnY}px; left: 4px;`}
-                title="Accept Yours (Left)"
-                onclick={() => acceptLeft(ribbon.id)}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                  <path d="M1.5 2L5 5L1.5 8M5 2L8.5 5L5 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-              <button
-                class="block-btn btn-ignore ignore-left-btn"
-                style={`top: ${ribbon.leftBtnY}px; left: 24px;`}
-                title="Ignore Yours (Left)"
-                onclick={() => ignoreLeft(ribbon.id)}
-              >
-                <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-                  <path d="M1.5 1.5L6.5 6.5M6.5 1.5L1.5 6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-                </svg>
-              </button>
-            {:else}
-              <button
-                class="block-btn btn-revert active-accepted"
-                style={`top: ${ribbon.leftBtnY}px; left: 13px;`}
-                title="Revert Left (re-open)"
-                onclick={() => revertLeft(ribbon.id)}
-              >
-                <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor">
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.418A6 6 0 1 1 8 2v1z"/>
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M8 4.5a.5.5 0 0 1-.5-.5V1a.5.5 0 0 1 1 0v3a.5.5 0 0 1-.5.5z"/>
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M5.146 3.854a.5.5 0 0 1 0-.708l2.5-2.5a.5.5 0 0 1 .708.708L6.207 3.5l2.147 2.146a.5.5 0 0 1-.708.708l-2.5-2.5z"/>
-                </svg>
-              </button>
-            {/if}
+          {#if ribbon.showLeft && ribbon.leftStatus === "pending"}
+            <button
+              class="block-btn accept-left-btn"
+              style={`top: ${ribbon.leftBtnY}px; left: 4px;`}
+              title="Accept Yours (Left)"
+              onclick={() => acceptLeft(ribbon.id)}
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                <path d="M1.5 2L5 5L1.5 8M5 2L8.5 5L5 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button
+              class="block-btn btn-ignore ignore-left-btn"
+              style={`top: ${ribbon.leftBtnY}px; left: 24px;`}
+              title="Ignore Yours (Left)"
+              onclick={() => ignoreLeft(ribbon.id)}
+            >
+              <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
+                <path d="M1.5 1.5L6.5 6.5M6.5 1.5L1.5 6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+            </button>
           {/if}
         {/each}
       </div>
@@ -1004,7 +1101,20 @@
       <div class="lines-container">
         {#each centerLines as line, idx (line.id)}
           <div class={`editor-line ${line.extraClass}`.trim()} data-hunk-id={line.hunkId}>
-            <div class="gutter-num">{line.lineNo}</div>
+            <div class="gutter-num">
+              <span>{line.lineNo}</span>
+              {#if line.gutterMarker && line.hunkId}
+                <button
+                  type="button"
+                  class={`vcs-marker marker-${line.gutterMarker}`}
+                  class:marker-start={line.isMarkerStart}
+                  class:marker-end={line.isMarkerEnd}
+                  class:marker-active={activeMarkerHunkId === line.hunkId}
+                  title="Click to inspect or revert change"
+                  onclick={(e) => line.hunkId && toggleMarkerPopup(line.hunkId, e)}
+                ></button>
+              {/if}
+            </div>
             <div
               class="line-content"
               contenteditable="plaintext-only"
@@ -1017,6 +1127,59 @@
             </div>
           </div>
         {/each}
+
+        {#if activeMarkerBlock}
+          <div
+            class="marker-popup"
+            style={`top: ${activeMarkerBlock.centerEnd * LINE_HEIGHT + 2}px; left: 48px;`}
+            onclick={(e) => e.stopPropagation()}
+            role="toolbar"
+            tabindex="-1"
+          >
+            <button
+              type="button"
+              class="popup-btn"
+              title="Previous Change"
+              onclick={() => { activeMarkerHunkId = null; jumpConflict(-1); }}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <path d="M8 13V3M8 3L4 7M8 3L12 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="popup-btn"
+              title="Next Change"
+              onclick={() => { activeMarkerHunkId = null; jumpConflict(1); }}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <path d="M8 3V13M8 13L4 9M8 13L12 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="popup-btn"
+              title="Rollback Change (Revert to Base)"
+              onclick={() => activeMarkerBlock && revertHunk(activeMarkerBlock.id)}
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M4.24264 0.667106L3.53553 -0.0400009L0 3.49553L0.000786424 3.49632L0 3.49711L3.53553 7.03264L4.24264 6.32553L1.41343 3.49632L4.24264 0.667106Z" fill="currentColor"/>
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M1 3H8C10.2091 3 12 4.79086 12 7C12 9.20914 10.2091 11 8 11H5V10H8C9.65685 10 11 8.65685 11 7C11 5.34315 9.65685 4 8 4H1V3Z" fill="currentColor"/>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="popup-btn"
+              title="Copy Original Base Text"
+              onclick={() => activeMarkerBlock && copyBaseText(activeMarkerBlock.id)}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                <rect x="5" y="5" width="8" height="9" rx="1.2" stroke="currentColor" stroke-width="1.3"/>
+                <path d="M3 11V3.2C3 2.537 3.537 2 4.2 2H11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        {/if}
       </div>
     </div>
 
@@ -1025,48 +1188,38 @@
       <svg class="gutter-svg">
         {#each ribbons as ribbon}
           {#if ribbon.showRight}
-            <path d={ribbon.rightD} class={ribbon.rightRibbonClass} data-id={ribbon.id} />
+            {#if ribbon.rightStatus === "pending"}
+              <path d={ribbon.rightD} class={ribbon.rightRibbonClass} data-id={ribbon.id} />
+            {:else if ribbon.rightStatus === "accepted"}
+              <path d={ribbon.rightTopD} class={`resolved-edge ${ribbon.changeKind}`} />
+              <path d={ribbon.rightBottomD} class={`resolved-edge ${ribbon.changeKind}`} />
+            {/if}
           {/if}
         {/each}
       </svg>
       <div class="gutter-controls">
         {#each ribbons as ribbon}
-          {#if ribbon.showRight}
-            {#if ribbon.rightStatus === "pending"}
-              <button
-                class="block-btn btn-ignore ignore-right-btn"
-                style={`top: ${ribbon.rightBtnY}px; left: 4px;`}
-                title="Ignore Theirs (Right)"
-                onclick={() => ignoreRight(ribbon.id)}
-              >
-                <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
-                  <path d="M1.5 1.5L6.5 6.5M6.5 1.5L1.5 6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-                </svg>
-              </button>
-              <button
-                class="block-btn accept-right-btn"
-                style={`top: ${ribbon.rightBtnY}px; left: 24px;`}
-                title="Accept Theirs (Right)"
-                onclick={() => acceptRight(ribbon.id)}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                  <path d="M8.5 2L5 5L8.5 8M5 2L1.5 5L5 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-            {:else}
-              <button
-                class="block-btn btn-revert active-accepted"
-                style={`top: ${ribbon.rightBtnY}px; left: 13px;`}
-                title="Revert Right (re-open)"
-                onclick={() => revertRight(ribbon.id)}
-              >
-                <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor">
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.418A6 6 0 1 1 8 2v1z"/>
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M8 4.5a.5.5 0 0 1-.5-.5V1a.5.5 0 0 1 1 0v3a.5.5 0 0 1-.5.5z"/>
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M5.146 3.854a.5.5 0 0 1 0-.708l2.5-2.5a.5.5 0 0 1 .708.708L6.207 3.5l2.147 2.146a.5.5 0 0 1-.708.708l-2.5-2.5z"/>
-                </svg>
-              </button>
-            {/if}
+          {#if ribbon.showRight && ribbon.rightStatus === "pending"}
+            <button
+              class="block-btn btn-ignore ignore-right-btn"
+              style={`top: ${ribbon.rightBtnY}px; left: 4px;`}
+              title="Ignore Theirs (Right)"
+              onclick={() => ignoreRight(ribbon.id)}
+            >
+              <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
+                <path d="M1.5 1.5L6.5 6.5M6.5 1.5L1.5 6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <button
+              class="block-btn accept-right-btn"
+              style={`top: ${ribbon.rightBtnY}px; left: 24px;`}
+              title="Accept Theirs (Right)"
+              onclick={() => acceptRight(ribbon.id)}
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                <path d="M8.5 2L5 5L8.5 8M5 2L1.5 5L5 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
           {/if}
         {/each}
       </div>
@@ -1290,15 +1443,86 @@
     fill: rgba(53, 116, 240, 0.32);
     transition: fill 0.15s ease;
   }
-  .conflict-ribbon.resolved,
-  .insert-ribbon.resolved {
-    fill: rgba(46, 160, 67, 0.22);
+  .resolved-edge {
+    fill: none;
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
   }
-  .modify-ribbon.resolved {
-    fill: rgba(53, 116, 240, 0.22);
+  .resolved-edge.insert {
+    stroke: rgba(84, 145, 89, 0.72);
   }
-  .conflict-ribbon.ignored {
-    fill: rgba(90, 95, 105, 0.14);
+  .resolved-edge.modify {
+    stroke: rgba(79, 124, 186, 0.78);
+  }
+  .resolved-edge.conflict {
+    stroke: rgba(186, 118, 68, 0.72);
+  }
+
+  .vcs-marker {
+    position: absolute;
+    right: 2px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0.9;
+    transition: width 0.1s ease, opacity 0.1s ease;
+  }
+  .vcs-marker:hover,
+  .vcs-marker.marker-active {
+    width: 6px;
+    right: 1px;
+    opacity: 1;
+  }
+  .vcs-marker.marker-start {
+    border-top-left-radius: 2px;
+    border-top-right-radius: 2px;
+  }
+  .vcs-marker.marker-end {
+    border-bottom-left-radius: 2px;
+    border-bottom-right-radius: 2px;
+  }
+  .vcs-marker.marker-insert {
+    background: #6aab73;
+  }
+  .vcs-marker.marker-modify {
+    background: #589df6;
+  }
+  .vcs-marker.marker-conflict {
+    background: #d98a4a;
+  }
+
+  .marker-popup {
+    position: absolute;
+    z-index: 25;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 4px;
+    background: var(--vscode-editorHoverWidget-background, #2b2d30);
+    border: 1px solid var(--vscode-editorHoverWidget-border, #43454a);
+    border-radius: 5px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    user-select: none;
+  }
+  .popup-btn {
+    width: 24px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    color: var(--vscode-foreground, #bcbec4);
+    cursor: pointer;
+    padding: 0;
+  }
+  .popup-btn:hover {
+    background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
+    color: var(--vscode-foreground, #ffffff);
   }
 
   .block-btn {
@@ -1336,20 +1560,6 @@
     color: #ffffff;
     opacity: 1;
   }
-  .block-btn.active-accepted,
-  .block-btn.btn-revert {
-    background: transparent;
-    border-color: transparent;
-    color: var(--vscode-foreground, #bcbec4);
-    opacity: 0.78;
-  }
-  .block-btn.btn-revert:hover {
-    background: rgba(186, 68, 68, 0.28);
-    border-color: rgba(186, 68, 68, 0.75);
-    color: var(--vscode-foreground);
-    opacity: 1;
-    transform: scale(1.12);
-  }
   .block-btn.append-mode {
     border-color: var(--vscode-button-background, #3574f0);
     color: var(--vscode-textLink-foreground, #58a6ff);
@@ -1368,11 +1578,23 @@
   .line-modify {
     background: rgba(53, 116, 240, 0.20) !important;
   }
-  .line-conflict-resolved {
-    background: rgba(46, 160, 67, 0.14) !important;
+  .line-resolved-top.resolved-insert {
+    border-top: 1px dashed rgba(84, 145, 89, 0.72);
   }
-  .line-modify-resolved {
-    background: rgba(53, 116, 240, 0.14) !important;
+  .line-resolved-bottom.resolved-insert {
+    border-bottom: 1px dashed rgba(84, 145, 89, 0.72);
+  }
+  .line-resolved-top.resolved-modify {
+    border-top: 1px dashed rgba(79, 124, 186, 0.78);
+  }
+  .line-resolved-bottom.resolved-modify {
+    border-bottom: 1px dashed rgba(79, 124, 186, 0.78);
+  }
+  .line-resolved-top.resolved-conflict {
+    border-top: 1px dashed rgba(186, 118, 68, 0.72);
+  }
+  .line-resolved-bottom.resolved-conflict {
+    border-bottom: 1px dashed rgba(186, 118, 68, 0.72);
   }
   :global(.diff-word-modify) {
     background: rgba(53, 116, 240, 0.55);

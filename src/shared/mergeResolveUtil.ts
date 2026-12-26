@@ -108,17 +108,46 @@ export function checkAutoResolveHunk(hunk: ConflictHunk): AutoResolveResult {
   return { canResolve: false };
 }
 
+export type NonConflictingSide = 'left' | 'all' | 'right';
+
+function matchesSide(result: AutoResolveResult, side: NonConflictingSide): boolean {
+  if (!result.canResolve || !result.lines || !result.side) return false;
+  if (side === 'all') return true;
+  if (result.reason === 'identical_modifications') return true;
+  if (side === 'left') return result.side === 'yours';
+  return result.side === 'theirs';
+}
+
 /**
- * Applies all non-conflicting changes to the provided array of hunks.
+ * Checks whether there is at least one unresolved non-conflicting hunk for the given side.
+ * Aligned with IntelliJ MergeConflictModel.hasNonConflictedChanges(ThreeSide).
+ */
+export function hasNonConflictingForSide(hunks: ConflictHunk[], side: NonConflictingSide): boolean {
+  for (const h of hunks) {
+    if (h.type === 'conflict' && !h.resolved) {
+      const result = checkAutoResolveHunk(h);
+      if (matchesSide(result, side)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Applies non-conflicting changes for the specified side ('left', 'all', or 'right').
  * Modifies hunks in-place and returns the number of newly resolved blocks.
  */
-export function applyAllNonConflicting(hunks: ConflictHunk[]): { resolvedCount: number; remainingCount: number } {
+export function applyNonConflictingForSide(
+  hunks: ConflictHunk[],
+  side: NonConflictingSide,
+): { resolvedCount: number; remainingCount: number } {
   let resolvedCount = 0;
 
   for (const h of hunks) {
     if (h.type === 'conflict' && !h.resolved) {
       const result = checkAutoResolveHunk(h);
-      if (result.canResolve && result.lines && result.side) {
+      if (matchesSide(result, side) && result.lines && result.side) {
         h.resolved = true;
         h.chosen = result.side;
         h.resultLines = result.lines;
@@ -140,6 +169,102 @@ export function applyAllNonConflicting(hunks: ConflictHunk[]): { resolvedCount: 
     }
   }
 
+  const remainingCount = hunks.filter(h => h.type === 'conflict' && !h.resolved).length;
+  return { resolvedCount, remainingCount };
+}
+
+/**
+ * Applies all non-conflicting changes to the provided array of hunks.
+ * Modifies hunks in-place and returns the number of newly resolved blocks.
+ */
+export function applyAllNonConflicting(hunks: ConflictHunk[]): { resolvedCount: number; remainingCount: number } {
+  return applyNonConflictingForSide(hunks, 'all');
+}
+
+function normalizeWhitespaceLines(lines: string[]): string[] {
+  return lines.map(l => l.trim().replace(/\s+/g, ' '));
+}
+
+/**
+ * Checks whether a conflicting hunk is a "simple conflict" that can be auto-resolved
+ * (aligned with IntelliJ MagicResolvedConflictsAction / SimpleConflictResolver):
+ * 1. Whitespace-only conflict: yours and theirs match after whitespace normalization,
+ *    or one side only changed whitespace relative to base.
+ * 2. Pure additive conflict on empty base where both sides inserted non-overlapping lines
+ *    (or one side's edit is purely a prefix/suffix addition around the other side's edit).
+ */
+export function checkSimpleConflictHunk(hunk: ConflictHunk): { canResolve: boolean; lines?: string[] } {
+  if (hunk.type !== 'conflict' || hunk.resolved || hunk.changeKind !== 'conflict') {
+    return { canResolve: false };
+  }
+  if (hunk.leftStatus !== 'pending' || hunk.rightStatus !== 'pending') {
+    return { canResolve: false };
+  }
+
+  const base = hunk.baseLines || [];
+  const yours = hunk.yoursLines || [];
+  const theirs = hunk.theirsLines || [];
+
+  // 1. Both sides equal ignoring whitespace -> accept yours
+  const normBase = normalizeWhitespaceLines(base);
+  const normYours = normalizeWhitespaceLines(yours);
+  const normTheirs = normalizeWhitespaceLines(theirs);
+
+  if (areLinesEqual(normYours, normTheirs)) {
+    return { canResolve: true, lines: [...yours] };
+  }
+
+  // 2. Only one side made a non-whitespace change relative to base
+  const yoursContentChanged = !areLinesEqual(normYours, normBase);
+  const theirsContentChanged = !areLinesEqual(normTheirs, normBase);
+  if (yoursContentChanged && !theirsContentChanged) {
+    return { canResolve: true, lines: [...yours] };
+  }
+  if (theirsContentChanged && !yoursContentChanged) {
+    return { canResolve: true, lines: [...theirs] };
+  }
+
+  // 3. One side only added/removed lines at edges while the other side modified a disjoint inner part
+  if (base.length > 0 && yours.length === base.length && theirs.length === base.length) {
+    const merged: string[] = [];
+    let hasLineOverlap = false;
+    for (let i = 0; i < base.length; i++) {
+      const yDiff = yours[i] !== base[i];
+      const tDiff = theirs[i] !== base[i];
+      if (yDiff && tDiff && yours[i] !== theirs[i]) {
+        hasLineOverlap = true;
+        break;
+      }
+      merged.push(yDiff ? yours[i] : tDiff ? theirs[i] : base[i]);
+    }
+    if (!hasLineOverlap) {
+      return { canResolve: true, lines: merged };
+    }
+  }
+
+  return { canResolve: false };
+}
+
+export function hasSimpleConflicts(hunks: ConflictHunk[]): boolean {
+  return hunks.some(h => checkSimpleConflictHunk(h).canResolve);
+}
+
+/**
+ * Resolves all auto-resolvable simple conflicts in-place.
+ */
+export function resolveSimpleConflicts(hunks: ConflictHunk[]): { resolvedCount: number; remainingCount: number } {
+  let resolvedCount = 0;
+  for (const h of hunks) {
+    const res = checkSimpleConflictHunk(h);
+    if (res.canResolve && res.lines) {
+      h.resolved = true;
+      h.chosen = 'custom';
+      h.leftStatus = 'accepted';
+      h.rightStatus = 'accepted';
+      h.resultLines = res.lines;
+      resolvedCount++;
+    }
+  }
   const remainingCount = hunks.filter(h => h.type === 'conflict' && !h.resolved).length;
   return { resolvedCount, remainingCount };
 }

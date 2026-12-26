@@ -2,9 +2,16 @@
   interface Props {
     filePath: string;
     remainingConflicts: number;
+    canApplyLeft: boolean;
+    canApplyAll: boolean;
+    canApplyRight: boolean;
+    canResolveSimple: boolean;
     onPrev: () => void;
     onNext: () => void;
-    onApplyNonConflicting: () => void;
+    onApplyNonConflictingLeft: () => void;
+    onApplyNonConflictingAll: () => void;
+    onApplyNonConflictingRight: () => void;
+    onResolveSimpleConflicts: () => void;
     onApply: () => void;
     onCancel: () => void;
   }
@@ -12,9 +19,16 @@
   let {
     filePath = "",
     remainingConflicts = 0,
+    canApplyLeft = false,
+    canApplyAll = false,
+    canApplyRight = false,
+    canResolveSimple = false,
     onPrev,
     onNext,
-    onApplyNonConflicting,
+    onApplyNonConflictingLeft,
+    onApplyNonConflictingAll,
+    onApplyNonConflictingRight,
+    onResolveSimpleConflicts,
     onApply,
     onCancel,
   }: Props = $props();
@@ -22,24 +36,74 @@
 
 <div class="merge-toolbar">
   <div class="tool-group">
-    <button class="tool-btn" onclick={onPrev} title="Previous Conflict (Shift+F7)">
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-        <path d="M2.5 7.5L6 4L9.5 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <button class="tool-btn icon-only" onclick={onPrev} title="Previous Difference (Shift+F7)">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+        <path d="M8 13V3M8 3L4 7M8 3L12 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      Prev
     </button>
-    <button class="tool-btn" onclick={onNext} title="Next Conflict (F7)">
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-        <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <button class="tool-btn icon-only" onclick={onNext} title="Next Difference (F7)">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+        <path d="M8 3V13M8 13L4 9M8 13L12 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      Next
     </button>
     <div class="divider"></div>
-    <button class="tool-btn" onclick={onApplyNonConflicting} title="Apply all non-conflicting changes">
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-        <path d="M2 6L4.5 8.5L10 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <span class="toolbar-label">Apply non-conflicting changes:</span>
+    <button
+      class="tool-btn icon-only"
+      disabled={!canApplyLeft}
+      onclick={onApplyNonConflictingLeft}
+      title="Apply Non-Conflicting Changes from the Left Side"
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+        <g fill="currentColor" fill-rule="evenodd" transform="translate(2 3)">
+          <polygon points="1.675 0 .5 1.175 4.317 5 .5 8.825 1.675 10 6.675 5"/>
+          <polygon points="6.175 0 5 1.175 8.817 5 5 8.825 6.175 10 11.175 5"/>
+        </g>
       </svg>
-      Apply Non-Conflicting
+    </button>
+    <button
+      class="tool-btn icon-only"
+      disabled={!canApplyAll}
+      onclick={onApplyNonConflictingAll}
+      title="Apply All Non-Conflicting Changes"
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+        <g fill="currentColor" fill-rule="evenodd">
+          <polygon points="1.868 2 1 2.868 3.818 5.692 1 8.517 1.868 9.385 5.56 5.692"/>
+          <polygon points="4.945 2 4.077 2.868 6.895 5.692 4.077 8.517 4.945 9.385 8.637 5.692"/>
+          <polygon points="11.308 6.62 10.44 7.488 13.258 10.312 10.44 13.137 11.308 14.005 15 10.312" transform="matrix(-1 0 0 1 25.44 0)"/>
+          <polygon points="8.231 6.62 7.363 7.488 10.182 10.312 7.363 13.137 8.231 14.005 11.923 10.312" transform="matrix(-1 0 0 1 19.286 0)"/>
+        </g>
+      </svg>
+    </button>
+    <button
+      class="tool-btn icon-only"
+      disabled={!canApplyRight}
+      onclick={onApplyNonConflictingRight}
+      title="Apply Non-Conflicting Changes from the Right Side"
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+        <g fill="currentColor" fill-rule="evenodd" transform="matrix(-1 0 0 1 14 3)">
+          <polygon points="1.675 0 .5 1.175 4.317 5 .5 8.825 1.675 10 6.675 5"/>
+          <polygon points="6.175 0 5 1.175 8.817 5 5 8.825 6.175 10 11.175 5"/>
+        </g>
+      </svg>
+    </button>
+    <button
+      class="tool-btn icon-only"
+      disabled={!canResolveSimple}
+      onclick={onResolveSimpleConflicts}
+      title="Resolve Simple Conflicts"
+    >
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+        <g fill="currentColor" fill-rule="evenodd">
+          <polygon points="13.51 10.318 12.79 11.037 11.352 9.598 12.071 8.879"/>
+          <polygon points="13 6 15 6 15 5 13 5"/>
+          <polygon points="10 3 11 3 11 1 10 1"/>
+          <polygon points="4.877 3.123 5.596 2.403 7.035 3.842 6.315 4.561"/>
+          <path d="M1,13 L3,15 L12,6 L10,4 L1,13 Z M8,7 L10,5 L11,6 L9,8 L8,7 Z"/>
+        </g>
+      </svg>
     </button>
     <div class="divider"></div>
     <span class="status-counter" class:all-resolved={remainingConflicts === 0}>
@@ -79,24 +143,40 @@
   .tool-group {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+  }
+  .toolbar-label {
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+    margin-right: 2px;
+    white-space: nowrap;
   }
   .tool-btn {
     background: transparent;
     border: 1px solid transparent;
-    color: var(--vscode-descriptionForeground);
+    color: var(--vscode-foreground);
     padding: 4px 8px;
     border-radius: 4px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
     font-size: 12px;
-    transition: all 0.12s;
+    transition: background 0.12s, opacity 0.12s;
   }
-  .tool-btn:hover {
+  .tool-btn.icon-only {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+  }
+  .tool-btn:hover:not(:disabled) {
     background: var(--vscode-toolbar-hoverBackground);
     color: var(--vscode-foreground);
+  }
+  .tool-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
   .tool-btn svg {
     pointer-events: none;

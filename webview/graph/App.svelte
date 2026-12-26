@@ -119,7 +119,6 @@
   let branchData = $state<any>({ branches: [], tags: [], currentBranch: "" });
   let activeBranch = $state("");
   let noGitData = $state<any>(null);
-  let hasInitializedActiveBranch = false;
   let advancedActions = $state({
     fetchBranch: false,
     fetchBranchShallow: false,
@@ -301,7 +300,6 @@
         }
         case "noGitRepo": {
           (window as any).__IS_SUB_REPO__ = false;
-          hasInitializedActiveBranch = false;
           loading = false;
           commits = [];
           selectedHash = null;
@@ -471,17 +469,10 @@
           if (msg.payload && msg.payload.repoPath) {
             (window as any).__GIT_REPO_PATH__ = msg.payload.repoPath;
           }
-          const prevCurrentBranch = branchData?.currentBranch;
           branchData = msg.payload;
           (window as any).__GIT_BRANCH_DATA__ = msg.payload;
-          if (!hasInitializedActiveBranch) {
-            hasInitializedActiveBranch = true;
-            if (msg.payload && msg.payload.activeBranch) {
-              activeBranch = msg.payload.activeBranch;
-            }
-          } else if (prevCurrentBranch && msg.payload?.currentBranch && prevCurrentBranch !== msg.payload.currentBranch) {
-            activeBranch = msg.payload.currentBranch;
-          }
+          // The extension owns the filter: mirror it so the label always matches the graph
+          activeBranch = msg.payload?.activeBranch || "";
           const sideEl = document.querySelector(".branch-sidebar") as any;
           if (sideEl && sideEl._updateExitBtn) sideEl._updateExitBtn();
           if (sideEl && sideEl._updateStarBtn) sideEl._updateStarBtn();

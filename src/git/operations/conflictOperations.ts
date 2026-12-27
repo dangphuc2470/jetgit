@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ConflictInfo } from '../gitTypes';
+import { gitDirOf, operationInProgress } from '../gitProcess';
 
 export interface GitExecContext {
   cwd: string;
@@ -12,17 +13,23 @@ export interface GitExecContext {
 }
 
 export async function getUnmergedFiles(ctx: GitExecContext): Promise<string[]> {
-  const output = await ctx.exec(['diff', '--name-only', '--diff-filter=U']);
-  return output.split('\n').filter(l => l.trim());
+  const output = await ctx.exec(['diff', '--name-only', '--diff-filter=U', '-z']);
+  return [...new Set(output.split('\0').filter(Boolean))];
+}
+
+/**
+ * Index stages (git's "ours" and "theirs") from the user's point of view. A rebase replays the
+ * user's commits onto the other branch, so there git's "theirs" is what the user calls "yours".
+ */
+export function conflictStages(cwd: string): { yours: 2 | 3; theirs: 2 | 3 } {
+  return operationInProgress(cwd) === 'rebase' ? { yours: 3, theirs: 2 } : { yours: 2, theirs: 3 };
 }
 
 export async function getConflictInfo(ctx: GitExecContext): Promise<ConflictInfo> {
-  const gitDir = path.join(ctx.cwd, '.git');
-  const isMerging = fs.existsSync(path.join(gitDir, 'MERGE_HEAD'));
-  const isRebasing =
-    fs.existsSync(path.join(gitDir, 'rebase-merge')) ||
-    fs.existsSync(path.join(gitDir, 'rebase-apply'));
-  const isCherryPicking = fs.existsSync(path.join(gitDir, 'CHERRY_PICK_HEAD'));
+  const gitDir = gitDirOf(ctx.cwd);
+  const operation = operationInProgress(ctx.cwd);
+  const isMerging = operation === 'merge';
+  const isRebasing = operation === 'rebase';
 
   let yoursBranch = '';
   try {
@@ -43,12 +50,20 @@ export async function getConflictInfo(ctx: GitExecContext): Promise<ConflictInfo
       }
     } catch {}
   } else if (isRebasing) {
-    try {
-      const headNamePath = path.join(gitDir, 'rebase-merge', 'head-name');
-      if (fs.existsSync(headNamePath)) {
-        theirsBranch = fs.readFileSync(headNamePath, 'utf8').trim().replace('refs/heads/', '');
+    const read = (name: string) => {
+      for (const folder of ['rebase-merge', 'rebase-apply']) {
+        try {
+          return fs.readFileSync(path.join(gitDir, folder, name), 'utf8').trim();
+        } catch {}
       }
-    } catch {}
+      return '';
+    };
+    yoursBranch = read('head-name').replace('refs/heads/', '') || yoursBranch;
+    const onto = read('onto');
+    if (onto) {
+      const names = await ctx.exec(['for-each-ref', `--points-at=${onto}`, '--format=%(refname:lstrip=2)', 'refs/heads', 'refs/remotes']).catch(() => '');
+      theirsBranch = names.split('\n').find(n => n && n !== yoursBranch) || onto.slice(0, 7);
+    }
   }
   if (!theirsBranch) theirsBranch = 'Theirs';
 
@@ -81,6 +96,7 @@ export async function getConflictInfo(ctx: GitExecContext): Promise<ConflictInfo
       yours = 'Modified';
       theirs = 'Added';
     }
+    if (isRebasing) [yours, theirs] = [theirs, yours];
     return {
       path: e.path,
       name: path.basename(e.path),
@@ -94,7 +110,8 @@ export async function getConflictInfo(ctx: GitExecContext): Promise<ConflictInfo
   return {
     hasConflicts: conflicts.length > 0,
     isMerging,
-    isRebasing: isRebasing || isCherryPicking,
+    isRebasing: operation !== null && !isMerging,
+    operation,
     yoursBranch,
     theirsBranch,
     conflicts,
@@ -102,47 +119,34 @@ export async function getConflictInfo(ctx: GitExecContext): Promise<ConflictInfo
 }
 
 export async function acceptYours(ctx: GitExecContext, filePath: string): Promise<void> {
-  const status = await ctx.getStatus();
-  const entry = status.find(s => s.path === filePath);
-  const code = entry ? `${entry.x}${entry.y}` : '';
-  if (code === 'DU' || code === 'DD') {
-    await ctx.exec(['rm', '-f', '--', filePath]).catch(() =>
-      ctx.exec(['rm', '--cached', '--ignore-unmatch', '--', filePath])
-    );
-  } else {
-    await ctx.exec(['checkout', '--ours', '--', filePath]);
-    await ctx.stageFiles([filePath]);
-  }
+  return acceptStage(ctx, filePath, conflictStages(ctx.cwd).yours);
 }
 
 export async function acceptTheirs(ctx: GitExecContext, filePath: string): Promise<void> {
-  const status = await ctx.getStatus();
-  const entry = status.find(s => s.path === filePath);
-  const code = entry ? `${entry.x}${entry.y}` : '';
-  if (code === 'UD' || code === 'DD') {
-    await ctx.exec(['rm', '-f', '--', filePath]).catch(() =>
-      ctx.exec(['rm', '--cached', '--ignore-unmatch', '--', filePath])
-    );
-  } else {
-    await ctx.exec(['checkout', '--theirs', '--', filePath]);
+  return acceptStage(ctx, filePath, conflictStages(ctx.cwd).theirs);
+}
+
+async function acceptStage(ctx: GitExecContext, filePath: string, stage: 2 | 3): Promise<void> {
+  // "<mode> <hash> <stage>\t<path>" for every side that has the file
+  const sides = await ctx.exec(['--literal-pathspecs', 'ls-files', '--unmerged', '-z', '--', filePath]);
+  if (sides.split('\0').some(l => l.split('\t')[0].endsWith(` ${stage}`))) {
+    await ctx.exec(['--literal-pathspecs', 'checkout', stage === 2 ? '--ours' : '--theirs', '--', filePath]);
     await ctx.stageFiles([filePath]);
+  } else {
+    // That side deleted or renamed the file away
+    await ctx.exec(['--literal-pathspecs', 'rm', '-f', '--', filePath]).catch(() =>
+      ctx.exec(['--literal-pathspecs', 'rm', '--cached', '--ignore-unmatch', '--', filePath])
+    );
   }
 }
 
 export async function abortMerge(ctx: GitExecContext): Promise<void> {
-  const gitDir = path.join(ctx.cwd, '.git');
-  if (fs.existsSync(path.join(gitDir, 'rebase-merge')) || fs.existsSync(path.join(gitDir, 'rebase-apply'))) {
-    await ctx.exec(['rebase', '--abort']);
-  } else if (fs.existsSync(path.join(gitDir, 'CHERRY_PICK_HEAD'))) {
-    await ctx.exec(['cherry-pick', '--abort']);
-  } else {
-    await ctx.exec(['merge', '--abort']);
-  }
+  await ctx.exec([operationInProgress(ctx.cwd) ?? 'merge', '--abort']);
 }
 
 export async function getMergeMessage(cwd: string): Promise<string> {
   try {
-    const mergeMsgPath = path.join(cwd, '.git', 'MERGE_MSG');
+    const mergeMsgPath = path.join(gitDirOf(cwd), 'MERGE_MSG');
     if (fs.existsSync(mergeMsgPath)) {
       return fs.readFileSync(mergeMsgPath, 'utf8').trim();
     }

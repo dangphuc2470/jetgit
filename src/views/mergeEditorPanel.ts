@@ -5,8 +5,10 @@ import { GitService } from '../git/gitService';
 import { ConflictsDialogPanel } from './conflictsDialogPanel';
 import { getThemeTokens, getNonce } from '../utils/themeTokens';
 import { MergeToExtensionMessage, ExtensionToMergeMessage } from '../shared/protocol';
-import { computeThreeWayHunks, parseConflictHunksFromText, type ConflictHunk } from '../shared/mergeResolveUtil';
+import { computeThreeWayHunks, parseConflictHunksFromText } from '../shared/mergeResolveUtil';
 import { getJetGitSettings } from '../utils/settings';
+import { conflictStages } from '../git/operations/conflictOperations';
+import { encodeText, encodingOf, type TextEncoding } from '../git/gitParsers';
 
 export class MergeEditorPanel {
   public static currentPanel: MergeEditorPanel | undefined;
@@ -15,6 +17,8 @@ export class MergeEditorPanel {
   private panel: vscode.WebviewPanel;
   private disposables: vscode.Disposable[] = [];
   private currentFilePath = '';
+  /** How the file being merged is stored, to write the result back the same way. */
+  private fileFormat: { encoding: TextEncoding; eol: string } = { encoding: 'utf8', eol: '\n' };
 
   private constructor(
     panel: vscode.WebviewPanel,
@@ -86,34 +90,30 @@ export class MergeEditorPanel {
   private async loadConflictData(filePath: string): Promise<void> {
     try {
       const fullPath = path.join(this.gitService.getCwd(), filePath);
-      let fileOnDisk = '';
-      if (fs.existsSync(fullPath)) {
-        fileOnDisk = fs.readFileSync(fullPath, 'utf8');
-      }
+      const diskBytes = fs.existsSync(fullPath) ? fs.readFileSync(fullPath) : Buffer.alloc(0);
+      const stages = conflictStages(this.gitService.getCwd());
+      const [baseBytes, yoursBytes, theirsBytes] = await Promise.all(
+        [1, stages.yours, stages.theirs].map(stage =>
+          this.gitService.execBuffer(['show', `:${stage}:${filePath}`]).catch(() => Buffer.alloc(0)),
+        ),
+      );
 
-      let baseContent = '';
-      let yoursContent = '';
-      let theirsContent = '';
-
-      try {
-        baseContent = await this.gitService.exec(['show', `:1:${filePath}`]);
-      } catch {}
-      try {
-        yoursContent = await this.gitService.exec(['show', `:2:${filePath}`]);
-      } catch {}
-      try {
-        theirsContent = await this.gitService.exec(['show', `:3:${filePath}`]);
-      } catch {}
+      const encoding = encodingOf(diskBytes, baseBytes, yoursBytes, theirsBytes);
+      const [fileOnDisk, baseContent, yoursContent, theirsContent] =
+        [diskBytes, baseBytes, yoursBytes, theirsBytes].map(b => b.toString(encoding));
+      const sample = fileOnDisk || yoursContent || theirsContent;
+      const crlfCount = sample.split('\r\n').length - 1;
+      const usesCrlf = crlfCount > (sample.split('\n').length - 1) / 2;
+      this.fileFormat = { encoding, eol: usesCrlf ? '\r\n' : '\n' };
 
       const conflictInfo = await this.gitService.getConflictInfo().catch(() => ({
         yoursBranch: 'HEAD',
         theirsBranch: 'Incoming',
       }));
 
-      const canThreeWayDiff = Boolean(yoursContent || theirsContent);
-      const hunks = (canThreeWayDiff
+      const hunks = yoursContent || theirsContent
         ? computeThreeWayHunks(baseContent, yoursContent, theirsContent)
-        : null) ?? parseConflictHunksFromText(fileOnDisk, yoursContent, theirsContent, baseContent);
+        : parseConflictHunksFromText(fileOnDisk, yoursContent, theirsContent, baseContent);
 
       this.panel.webview.postMessage({
         type: 'loadMergeData',
@@ -155,7 +155,8 @@ export class MergeEditorPanel {
         const { filePath, content } = msg.payload;
         try {
           const fullPath = path.join(this.gitService.getCwd(), filePath);
-          fs.writeFileSync(fullPath, content, 'utf8');
+          const { encoding, eol } = this.fileFormat;
+          fs.writeFileSync(fullPath, encodeText(content.replace(/\r?\n/g, eol), encoding));
           await this.gitService.stageFile(filePath);
 
           if (ConflictsDialogPanel.currentPanel) {

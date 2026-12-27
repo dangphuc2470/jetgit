@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { LRUCache } from '../cache';
-import { runGit, findRepoRoot, gitDirOf, type RunGitOptions } from './gitProcess';
+import { runGit, findRepoRoot, gitDirOf, type GitOperation, type RunGitOptions } from './gitProcess';
 import { encodingOf, encodeText, type TextEncoding } from './gitParsers';
 
 import {
@@ -165,7 +165,7 @@ export class GitService {
     }
   }
 
-  async abortOperation(op: 'merge' | 'rebase' | 'cherry-pick' | 'revert'): Promise<void> {
+  async abortOperation(op: GitOperation): Promise<void> {
     await this.exec([op, '--abort']);
   }
 

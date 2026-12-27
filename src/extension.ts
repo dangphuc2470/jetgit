@@ -100,7 +100,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(blameProvider);
 
   // --- Merge Provider ---
-  const mergeProvider = new MergeProvider(gitService, workspaceRoot);
+  const mergeProvider = new MergeProvider(gitService);
   context.subscriptions.push(mergeProvider);
 
   // --- Commands ---

@@ -52,6 +52,8 @@ export interface ConflictInfo {
   hasConflicts: boolean;
   isMerging: boolean;
   isRebasing: boolean;
+  /** What stopped half way: a merge is finished by committing, the others by continuing. */
+  operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
   yoursBranch: string;
   theirsBranch: string;
   conflicts: ConflictFileInfo[];

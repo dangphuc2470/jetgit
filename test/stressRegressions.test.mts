@@ -1,0 +1,184 @@
+// Behaviour around the fixes for the stress tests: continuing, dropping, credentials, encodings.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as path from 'path';
+import { Repo, ext, ui, fakeWebview, openCommitPanel, openReview, stageBlocks } from './helpers/jetgit.mts';
+
+const host = (r: Repo) => ({ gitService: r.service, loadInitialData() {}, updateGraph() {}, view: fakeWebview().view, openPushDialog() {} });
+const errors = () => ui.shown.filter(m => m.level === 'error').map(m => m.text);
+
+/** Serves a bare repository over HTTP to one user. */
+async function serve(bare: Repo, user: string, secret: string) {
+  bare.git('update-server-info');
+  const expected = 'Basic ' + Buffer.from(`${user}:${secret}`).toString('base64');
+  const server = http.createServer((req, res) => {
+    if (req.headers.authorization !== expected) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end();
+      return;
+    }
+    const file = path.join(bare.dir, decodeURIComponent(new URL(req.url!, 'http://x').pathname));
+    if (fs.existsSync(file) && fs.statSync(file).isFile()) res.end(fs.readFileSync(file));
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${(server.address() as any).port}/`, close: () => server.close() };
+}
+
+test('credentials: a good token fetches, a bad one is refused, and neither reaches the config', { timeout: 30_000 }, async t => {
+  const bare = new Repo(undefined, true, ['--bare']);
+  const me = new Repo();
+  me.commit('base', { 'a.txt': 'a\n' });
+  me.git('push', '-q', bare.dir, 'master');
+  const server = await serve(bare, 'dev', 'tok-1234');
+  t.after(server.close);
+  me.git('remote', 'add', 'origin', server.url);
+  const save = (token: string, remember = false) => {
+    ui.shown.length = 0;
+    return ext.handleRemoteAction('saveGitCredentials', { remote: 'origin', authType: 'token', username: 'dev', token, remember }, host(me));
+  };
+
+  await save('wrong');
+  assert.equal(me.try('rev-parse', 'origin/master').ok, false);
+
+  // A token stored in the URL by an earlier version is replaced
+  me.git('remote', 'set-url', 'origin', server.url.replace('//', '//dev:old-token@'));
+  await save('tok-1234', true);
+  assert.equal(me.head('origin/master'), me.head());
+  assert.doesNotMatch(me.read('.git/config'), /tok-1234|old-token/);
+  assert.ok(ui.shown.some(m => m.level === 'warn' && /not saved/.test(m.text)));
+
+  // With a helper the token is kept there
+  const store = path.join(me.dir, '..', 'credentials-store');
+  me.git('config', 'credential.helper', `store --file="${store}"`);
+  await save('tok-1234', true);
+  assert.match(fs.readFileSync(store, 'utf8'), /dev:tok-1234@/);
+  await me.service.exec(['fetch', '-q', 'origin']); // not me.git: it would block the server in this process
+});
+
+test('drop commit: removes HEAD of this branch even when another branch is newer', async () => {
+  const r = new Repo();
+  const base = r.commit('base', { 'a.txt': 'a\n', 'local.txt': 'a\n' });
+  r.git('branch', 'other');
+  const tip = r.commit('drop me', { 'b.txt': 'b\n' });
+  r.git('checkout', '-q', 'other');
+  r.commit('newer elsewhere', { 'c.txt': 'c\n' });
+  r.git('checkout', '-q', 'master');
+  r.write('local.txt', 'my edit\n');
+  await ext.handleCommitAction('dropCommit', { hash: tip }, host(r));
+  assert.equal(r.head(), base);
+  assert.equal(r.read('local.txt'), 'my edit\n');
+});
+
+test('drop commit: a commit of another branch does not open a rebase of this one', async () => {
+  const r = new Repo();
+  r.commit('base', { 'a.txt': 'a\n' });
+  r.git('checkout', '-q', '-b', 'other');
+  const foreign = r.commit('foreign', { 'c.txt': 'c\n' });
+  r.git('checkout', '-q', 'master');
+  ui.commands.length = 0;
+  await ext.handleCommitAction('dropCommit', { hash: foreign }, host(r));
+  assert.deepEqual(ui.commands.filter(c => c.id === 'jetgit.interactiveRebase'), []);
+});
+
+for (const [op, start] of [
+  ['rebase', (r: Repo) => { r.git('checkout', '-q', 'feature'); r.try('rebase', 'master'); }],
+  ['cherry-pick', (r: Repo) => r.try('cherry-pick', 'feature')],
+  ['revert', (r: Repo) => r.try('revert', '--no-edit', 'HEAD~1')],
+] as const) {
+  for (const keep of ['a resolution', 'the current version'] as const) {
+    test(`continue: ${op} from the commit panel after choosing ${keep}`, async () => {
+      const r = new Repo();
+      r.commit('base', { 'f.txt': 'base\n' });
+      r.git('checkout', '-q', '-b', 'feature');
+      r.commit('feature', { 'f.txt': 'feature\n' });
+      r.git('checkout', '-q', 'master');
+      r.commit('one', { 'f.txt': 'one\n' });
+      r.commit('two', { 'f.txt': 'two\n' });
+      start(r);
+      const p = await openCommitPanel(r);
+      assert.deepEqual(p.ticked(), [], 'a conflicted file is not ticked');
+      assert.equal((await p.service.getConflictInfo()).operation, op);
+
+      await p.send('continueOperation');
+      assert.equal((await p.service.getConflictInfo()).operation, op, 'still conflicted');
+
+      const ours = r.git('show', 'HEAD:f.txt');
+      r.write('f.txt', keep === 'a resolution' ? 'resolved\n' : ours).git('add', 'f.txt');
+      await p.send('continueOperation');
+      assert.deepEqual(p.errors(), []);
+      assert.equal((await p.service.getConflictInfo()).operation, null);
+      assert.equal(r.git('show', 'HEAD:f.txt'), keep === 'a resolution' ? 'resolved\n' : ours);
+      assert.deepEqual(r.porcelain(), []);
+    });
+  }
+}
+
+test('interactive rebase: --root can reword the first commit and keeps its body', async () => {
+  const r = new Repo();
+  r.commit('first\n\nWhy: #42', { 'a.txt': 'a\n' });
+  r.commit('second', { 'b.txt': 'b\n' });
+  const base = await r.service.getRebaseBase(r.head('HEAD~1'));
+  assert.equal(base, '--root');
+  const items = (await r.service.getLogRange(base)).reverse().map((c: any) => ({ action: 'pick', hash: c.hash, message: c.subject }));
+  assert.equal(items.length, 2);
+  items[0] = { ...items[0], action: 'reword', message: '#42 first, reworded' };
+  assert.deepEqual(await new ext.RebaseHandler(r.dir).executeRebase(base, items), { success: true });
+  assert.equal(r.git('log', '-1', '--format=%B', 'HEAD~1').trim(), '#42 first, reworded\n\nWhy: #42');
+});
+
+test('interactive rebase: messages typed before a conflict are still used after it', async () => {
+  const r = new Repo();
+  const base = r.commit('base', { 'f.txt': 'a\n' });
+  const one = r.commit('one', { 'f.txt': 'b\n' });
+  const two = r.commit('two', { 'f.txt': 'c\n' });
+  const three = r.commit('three', { 'g.txt': 'g\n' });
+  const h = new ext.RebaseHandler(r.dir);
+  const res = await h.executeRebase(base, [
+    { action: 'drop', hash: one, message: 'one' },
+    { action: 'pick', hash: two, message: 'two' },
+    { action: 'reword', hash: three, message: 'three, reworded' },
+  ]);
+  assert.equal(res.error, 'conflict');
+  r.write('f.txt', 'c\n').git('add', 'f.txt');
+  assert.deepEqual(await h.continueRebase(), { success: true });
+  assert.equal(r.git('log', '--format=%s').trim(), 'three, reworded\ntwo\nbase');
+});
+
+test('encoding: staging and saving a latin1 file keeps the bytes of untouched lines', async () => {
+  const r = new Repo();
+  const latin1 = (s: string) => Buffer.from(s, 'latin1');
+  const text = 'café\n' + 'x\n'.repeat(10) + 'naïve\n';
+  r.commit('base', { 'f.txt': latin1(text) });
+  r.write('f.txt', latin1('top\n' + text + 'end é\n'));
+  await stageBlocks(r, 'f.txt', i => i === 1);
+  const staged = r.git('cat-file', '-s', ':f.txt').trim();
+  assert.equal(Number(staged), latin1(text + 'end é\n').length);
+
+  const { s, wv } = await openReview(r, 'f.txt');
+  const edited = s.currentContent.replace('top', 'TOP');
+  await wv.send({ type: 'saveFileContent', payload: { filePath: 'f.txt', content: edited } });
+  assert.deepEqual(errors(), []);
+  assert.deepEqual(fs.readFileSync(path.join(r.dir, 'f.txt')), latin1('TOP\n' + text + 'end é\n'));
+});
+
+test('stage: a file replaced by a folder, and a link without a target', async () => {
+  const r = new Repo();
+  r.commit('base', { thing: 'a\n' });
+  fs.rmSync(path.join(r.dir, 'thing'));
+  r.write('thing/inner.txt', 'b\n');
+  fs.symlinkSync('nowhere', path.join(r.dir, 'link'));
+  await r.service.stageFiles((await r.service.getStatus()).map((s: any) => s.path));
+  assert.deepEqual(r.git('diff', '--cached', '--name-only').trim().split('\n'), ['link', 'thing', 'thing/inner.txt']);
+});
+
+test('3-way merge: a 20 000 line file with separate edits merges without conflicts', () => {
+  const lines = Array.from({ length: 20000 }, (_, i) => `line ${i}`);
+  const edit = (n: number, s: string) => lines.map((l, i) => (i === n ? s : l)).join('\n') + '\n';
+  return import('./helpers/jetgit.mts').then(({ web }) => {
+    const hunks = web.merge.computeThreeWayHunks(lines.join('\n') + '\n', edit(10, 'Y'), edit(19990, 'T'));
+    assert.deepEqual(hunks.filter((h: any) => h.changeKind === 'conflict'), []);
+    assert.equal(hunks.filter((h: any) => h.type === 'conflict').length, 2);
+  });
+});

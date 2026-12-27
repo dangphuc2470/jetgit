@@ -235,7 +235,6 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
       const repoResults = await Promise.all(
         repos.map(async (repo) => {
           try {
-            await repo.gitService.unmaskAllAssumeUnchanged();
             const [statusEntries, mergeMsg, recentMsgs, stashes, totalDiff, cachedDiff, conflictInfo] = await Promise.all([
               repo.gitService.getStatus(),
               repo.gitService.getMergeMessage().catch(() => ''),

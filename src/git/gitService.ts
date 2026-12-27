@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { LRUCache } from '../cache';
 import { runGit, findRepoRoot, gitDirOf, type RunGitOptions } from './gitProcess';
+import { encodingOf, encodeText, type TextEncoding } from './gitParsers';
 
 import {
   Commit,
@@ -126,6 +127,19 @@ export class GitService {
 
   async execBuffer(args: string[], maxBuffer?: number): Promise<Buffer> {
     return runGit(this.cwd, args, { maxBuffer });
+  }
+
+  /** How to decode a file so that writing it back keeps every untouched byte. */
+  async getTextEncoding(filePath: string): Promise<TextEncoding> {
+    const blob = (rev: string) => this.execBuffer(['show', `${rev}:${filePath}`]).catch(() => null);
+    const onDisk = fs.promises.readFile(path.resolve(this.cwd, filePath)).catch(() => null);
+    return encodingOf(...await Promise.all([onDisk, blob('HEAD'), blob('')]));
+  }
+
+  /** Writes edited text to the working tree in the file's own encoding. */
+  async writeWorkingFile(filePath: string, content: string): Promise<void> {
+    const bytes = encodeText(content, await this.getTextEncoding(filePath));
+    await fs.promises.writeFile(path.resolve(this.cwd, filePath), bytes);
   }
 
   async getRepoRoot(): Promise<string> {
@@ -619,7 +633,8 @@ export class GitService {
   }
 
   async stageFileContent(filePath: string, content: string): Promise<void> {
-    return stagingOps.stageFileContent(this.asStagingContext(), filePath, content);
+    const bytes = encodeText(content, await this.getTextEncoding(filePath));
+    return stagingOps.stageFileContent(this.asStagingContext(), filePath, bytes);
   }
 
   async unstageFile(filePath: string): Promise<void> {
@@ -634,8 +649,13 @@ export class GitService {
     return stagingOps.rollbackFiles(this.asStagingContext(), paths);
   }
 
-  async getFileDiff(filePath: string): Promise<string> {
-    return stagingOps.getFileDiff(this.asStagingContext(), filePath);
+  async getFileDiff(filePath: string, encoding: TextEncoding = 'utf8'): Promise<string> {
+    return stagingOps.getFileDiff(this.asStagingContext(), filePath, encoding);
+  }
+
+  async getStagedFileDiff(filePath: string, encoding: TextEncoding = 'utf8'): Promise<string> {
+    const out = await this.execBuffer(['--literal-pathspecs', 'diff', '--cached', '--', filePath]).catch(() => null);
+    return out?.toString(encoding) ?? '';
   }
 
   async applyHunkPatch(patchContent: string, reverse = false): Promise<string> {
@@ -648,30 +668,6 @@ export class GitService {
     } catch {
       return '';
     }
-  }
-
-  async setAssumeUnchanged(paths: string[], assume: boolean): Promise<void> {
-    if (!paths || paths.length === 0) return;
-    const flag = assume ? '--assume-unchanged' : '--no-assume-unchanged';
-    try {
-      await this.exec(['update-index', flag, '--', ...paths]);
-    } catch {}
-  }
-
-  async unmaskAllAssumeUnchanged(): Promise<void> {
-    try {
-      const out = await this.exec(['ls-files', '-v']);
-      const masked: string[] = [];
-      for (const line of out.split('\n')) {
-        if (/^[a-z]\s+/.test(line)) {
-          const p = line.replace(/^[a-z]\s+/, '').trim();
-          if (p) masked.push(p);
-        }
-      }
-      if (masked.length > 0) {
-        await this.exec(['update-index', '--no-assume-unchanged', '--', ...masked]);
-      }
-    } catch {}
   }
 
   // --- Conflict Operations ---
@@ -745,6 +741,8 @@ export class GitService {
     return {
       cwd: this.cwd,
       exec: (args, mb, retries) => this.exec(args, mb, retries),
+      run: (args, options) => this.run(args, options),
+      execBuffer: (args) => this.execBuffer(args),
       getStatus: () => this.getStatus(),
     };
   }

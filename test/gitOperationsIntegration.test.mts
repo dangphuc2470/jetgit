@@ -13,11 +13,9 @@ import {
   isBranchAlreadyExistsError,
   isPushRejectedError,
 } from '../src/git/conflictUtils.ts';
-import {
-  getSkippedFiles,
-  skipFile,
-  unskipFile,
-} from '../src/git/operations/stagingOperations.ts';
+import { ext } from './helpers/jetgit.mts';
+
+const { getSkippedFiles, skipFile, unskipFile } = ext.stagingOps;
 
 function createTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

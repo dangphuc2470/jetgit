@@ -396,39 +396,80 @@ interface DiffEdit {
   targetEnd: number;
 }
 
-function computeLineDiffEdits(base: string[], target: string[]): DiffEdit[] | null {
-  let prefix = 0;
-  while (prefix < base.length && prefix < target.length && base[prefix] === target[prefix]) {
-    prefix++;
+/** Above this many cells an exact line diff costs too much time and memory. */
+const MAX_LCS_CELLS = 2_000_000;
+
+function computeLineDiffEdits(base: string[], target: string[]): DiffEdit[] {
+  const matches: Array<[number, number]> = [];
+  matchLines(base, target, 0, base.length, 0, target.length, matches);
+  matches.push([base.length, target.length]);
+
+  const edits: DiffEdit[] = [];
+  let curB = 0;
+  let curT = 0;
+  for (const [mb, mt] of matches) {
+    if (mb > curB || mt > curT) {
+      edits.push({ baseStart: curB, baseEnd: mb, targetStart: curT, targetEnd: mt });
+    }
+    curB = mb + 1;
+    curT = mt + 1;
+  }
+  return edits;
+}
+
+/** Appends pairs of equal lines between the two ranges, in order. */
+function matchLines(
+  base: string[], target: string[],
+  bStart: number, bEnd: number, tStart: number, tEnd: number,
+  out: Array<[number, number]>,
+): void {
+  while (bStart < bEnd && tStart < tEnd && base[bStart] === target[tStart]) {
+    out.push([bStart++, tStart++]);
+  }
+  let suffix = 0;
+  while (bEnd > bStart && tEnd > tStart && base[bEnd - 1] === target[tEnd - 1]) {
+    bEnd--;
+    tEnd--;
+    suffix++;
   }
 
-  let baseEnd = base.length;
-  let targetEnd = target.length;
-  while (baseEnd > prefix && targetEnd > prefix && base[baseEnd - 1] === target[targetEnd - 1]) {
-    baseEnd--;
-    targetEnd--;
+  if (bStart < bEnd && tStart < tEnd) {
+    if ((bEnd - bStart) * (tEnd - tStart) <= MAX_LCS_CELLS) {
+      matchLongestCommon(base, target, bStart, bEnd, tStart, tEnd, out);
+    } else {
+      // Split at lines that occur once on both sides and diff the parts between them.
+      // Without any, the whole part counts as changed: coarser, never wrong.
+      let b = bStart;
+      let t = tStart;
+      const anchors = uniqueCommonLines(base, target, bStart, bEnd, tStart, tEnd);
+      for (const [ab, at] of anchors) {
+        matchLines(base, target, b, ab, t, at, out);
+        out.push([ab, at]);
+        b = ab + 1;
+        t = at + 1;
+      }
+      if (anchors.length > 0) matchLines(base, target, b, bEnd, t, tEnd, out);
+    }
   }
 
-  const m = baseEnd - prefix;
-  const n = targetEnd - prefix;
-  if (m === 0 && n === 0) {
-    return [];
-  }
-  if (m === 0 || n === 0) {
-    return [{ baseStart: prefix, baseEnd, targetStart: prefix, targetEnd }];
-  }
-  if (m * n > 2_000_000) {
-    return null;
-  }
+  for (let k = 0; k < suffix; k++) out.push([bEnd + k, tEnd + k]);
+}
 
+function matchLongestCommon(
+  base: string[], target: string[],
+  bStart: number, bEnd: number, tStart: number, tEnd: number,
+  out: Array<[number, number]>,
+): void {
+  const m = bEnd - bStart;
+  const n = tEnd - tStart;
   const cols = n + 1;
   const dp = new Uint32Array((m + 1) * cols);
   for (let i = m - 1; i >= 0; i--) {
-    const bLine = base[prefix + i];
+    const bLine = base[bStart + i];
     const rowOff = i * cols;
     const nextRowOff = (i + 1) * cols;
     for (let j = n - 1; j >= 0; j--) {
-      if (bLine === target[prefix + j]) {
+      if (bLine === target[tStart + j]) {
         dp[rowOff + j] = dp[nextRowOff + j + 1] + 1;
       } else {
         const down = dp[nextRowOff + j];
@@ -438,39 +479,54 @@ function computeLineDiffEdits(base: string[], target: string[]): DiffEdit[] | nu
     }
   }
 
-  const matches: Array<[number, number]> = [];
   let i = 0;
   let j = 0;
   while (i < m && j < n) {
-    if (base[prefix + i] === target[prefix + j]) {
-      matches.push([prefix + i, prefix + j]);
-      i++;
-      j++;
+    if (base[bStart + i] === target[tStart + j]) {
+      out.push([bStart + i++, tStart + j++]);
     } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) {
       i++;
     } else {
       j++;
     }
   }
-  matches.push([baseEnd, targetEnd]);
+}
 
-  const edits: DiffEdit[] = [];
-  let curB = prefix;
-  let curT = prefix;
-  for (const [mb, mt] of matches) {
-    if (mb > curB || mt > curT) {
-      edits.push({
-        baseStart: curB,
-        baseEnd: mb,
-        targetStart: curT,
-        targetEnd: mt,
-      });
-    }
-    curB = mb + 1;
-    curT = mt + 1;
+/** The longest ordered run of lines that occur exactly once in both ranges (patience diff). */
+function uniqueCommonLines(
+  base: string[], target: string[],
+  bStart: number, bEnd: number, tStart: number, tEnd: number,
+): Array<[number, number]> {
+  const uniqueIn = (lines: string[], start: number, end: number) => {
+    const seen = new Map<string, number>(); // -1: more than once
+    for (let k = start; k < end; k++) seen.set(lines[k], seen.has(lines[k]) ? -1 : k);
+    return seen;
+  };
+  const inTarget = uniqueIn(target, tStart, tEnd);
+  const pairs: Array<[number, number]> = [];
+  for (const [line, b] of uniqueIn(base, bStart, bEnd)) {
+    const t = inTarget.get(line) ?? -1;
+    if (b !== -1 && t !== -1) pairs.push([b, t]);
   }
+  pairs.sort((x, y) => x[0] - y[0]);
 
-  return edits;
+  // Longest increasing subsequence by target position
+  const tails: number[] = [];
+  const previous = new Array<number>(pairs.length);
+  pairs.forEach(([, t], k) => {
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pairs[tails[mid]][1] < t) lo = mid + 1;
+      else hi = mid;
+    }
+    previous[k] = lo > 0 ? tails[lo - 1] : -1;
+    tails[lo] = k;
+  });
+  const result: Array<[number, number]> = [];
+  for (let k = tails.length > 0 ? tails[tails.length - 1] : -1; k !== -1; k = previous[k]) result.push(pairs[k]);
+  return result.reverse();
 }
 
 function mapBaseRangeToTarget(
@@ -484,7 +540,8 @@ function mapBaseRangeToTarget(
   for (const e of edits) {
     if (e.baseEnd < bStart || (e.baseEnd === bStart && e.baseStart < bStart)) {
       offsetBefore += (e.targetEnd - e.targetStart) - (e.baseEnd - e.baseStart);
-    } else if (e.baseStart <= bEnd && e.baseEnd >= bStart) {
+    } else if (e.baseStart < bEnd || (e.baseStart === bEnd && e.baseEnd === bEnd)) {
+      // An edit that replaces lines starting at bEnd belongs to the next range; an insertion there to this one
       deltaInside += (e.targetEnd - e.targetStart) - (e.baseEnd - e.baseStart);
     }
   }
@@ -497,23 +554,18 @@ function mapBaseRangeToTarget(
 /**
  * Computes IntelliJ-style 3-way merge hunks directly from Base, Yours, and Theirs contents.
  * Distinguishes between insertions (green), modifications (blue), and true conflicts (red).
- * Returns null if the files are too large for exact line diffing (caller falls back to conflict markers).
  */
 export function computeThreeWayHunks(
   baseContent: string,
   yoursContent: string,
   theirsContent: string,
-): ConflictHunk[] | null {
+): ConflictHunk[] {
   const baseLines = baseContent === '' ? [] : baseContent.split(/\r?\n/);
   const yoursLines = yoursContent === '' ? [] : yoursContent.split(/\r?\n/);
   const theirsLines = theirsContent === '' ? [] : theirsContent.split(/\r?\n/);
 
   const yoursEdits = computeLineDiffEdits(baseLines, yoursLines);
   const theirsEdits = computeLineDiffEdits(baseLines, theirsLines);
-  if (!yoursEdits || !theirsEdits) {
-    return null;
-  }
-
   const combined = [
     ...yoursEdits.map(e => ({ ...e })),
     ...theirsEdits.map(e => ({ ...e })),

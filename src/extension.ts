@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { GitService } from './git/gitService';
-import { RebaseHandler } from './git/rebaseHandler';
 import { GraphViewProvider } from './views/graphPanel';
 import { CommitViewProvider } from './views/commitPanel';
 import { CommitReviewPanel } from './views/commitReviewPanel';
@@ -39,7 +38,6 @@ export function activate(context: vscode.ExtensionContext): void {
   log.appendLine(`Workspace root: ${workspaceRoot}`);
 
   const gitService = new GitService(workspaceRoot);
-  const rebaseHandler = new RebaseHandler(workspaceRoot);
 
   // --- Git Content Provider (for diff views) ---
   const gitContentProvider = new GitContentProvider(gitService);
@@ -150,7 +148,7 @@ export function activate(context: vscode.ExtensionContext): void {
         });
       }
       if (!baseHash) return;
-      RebasePanel.createOrShow(context.extensionUri, gitService, rebaseHandler, baseHash);
+      RebasePanel.createOrShow(context.extensionUri, gitService, baseHash);
     }),
   );
 

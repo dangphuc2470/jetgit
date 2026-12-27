@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { GitContentProvider } from '../../providers/gitContentProvider';
 import { GraphActionHost } from './types';
+import type { GitService } from '../../git/gitService';
 import { taskManager } from '../../services/taskManager';
 import {
   handleMergeWithConflictResolution,
@@ -9,6 +10,17 @@ import {
   handleCherryPickWithConflictResolution,
   handleRevertWithConflictResolution,
 } from './conflictResolution';
+
+/** Opens the rebase panel with the given commit as the first one in the list. */
+async function rebaseIncluding(gitService: GitService, hash: string): Promise<void> {
+  if (!(await gitService.isInCurrentBranch(hash))) {
+    vscode.window.showWarningMessage(`Commit ${hash.slice(0, 8)} is not in the current branch. Check out its branch first.`);
+    return;
+  }
+  await vscode.commands.executeCommand('jetgit.interactiveRebase', await gitService.getRebaseBase(hash));
+}
+
+const headOf = async (gitService: GitService) => (await gitService.exec(['rev-parse', 'HEAD'])).trim();
 
 export async function handleCommitAction(
   type: string,
@@ -72,7 +84,7 @@ export async function handleCommitAction(
 
     case 'rebaseFromHere': {
       const hash = payload as string;
-      await vscode.commands.executeCommand('jetgit.interactiveRebase', hash);
+      await rebaseIncluding(gitService, hash);
       return true;
     }
 
@@ -85,7 +97,7 @@ export async function handleCommitAction(
           vscode.window.showInformationMessage(
             `No local changes to fixup into commit ${hash.slice(0, 8)}. Opening Interactive Rebase...`
           );
-          await vscode.commands.executeCommand('jetgit.interactiveRebase', hash);
+          await rebaseIncluding(gitService, hash);
           return true;
         }
 
@@ -276,14 +288,14 @@ export async function handleCommitAction(
       }
       if (newMsg && newMsg.trim()) {
         try {
-          const headHash = (await gitService.getLog({ maxCount: 1 }))[0]?.hash;
+          const headHash = await headOf(gitService);
           if (headHash === hash) {
             await gitService.exec(['commit', '--amend', '-m', newMsg.trim()]);
             taskManager.notifyInfo('Commit message updated');
             host.loadInitialData();
           } else {
             vscode.window.showWarningMessage('Editing commit message of older commits requires interactive rebase.');
-            await vscode.commands.executeCommand('jetgit.interactiveRebase', hash);
+            await rebaseIncluding(gitService, hash);
           }
         } catch (err: any) {
           vscode.window.showErrorMessage(`Edit message failed: ${err.message}`);
@@ -295,14 +307,15 @@ export async function handleCommitAction(
     case 'dropCommit': {
       const { hash } = payload || {};
       try {
-        const headHash = (await gitService.getLog({ maxCount: 1 }))[0]?.hash;
+        const headHash = await headOf(gitService);
         if (headHash === hash) {
-          await gitService.reset('HEAD~1', 'hard');
+          // --keep: like --hard, but refuses to throw away local changes
+          await gitService.exec(['reset', '--keep', 'HEAD~1']);
           taskManager.notifyInfo(`Dropped commit ${hash.slice(0, 8)}`);
           host.loadInitialData();
         } else {
           vscode.window.showInformationMessage(`Use Interactive Rebase to drop older commit ${hash.slice(0, 8)}`);
-          await vscode.commands.executeCommand('jetgit.interactiveRebase', hash);
+          await rebaseIncluding(gitService, hash);
         }
       } catch (err: any) {
         vscode.window.showErrorMessage(`Drop commit failed: ${err.message}`);

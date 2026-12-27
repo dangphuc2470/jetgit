@@ -243,7 +243,9 @@ export class GitService {
   }
 
   async getLogRange(base: string, head = 'HEAD'): Promise<Commit[]> {
-    return this.getLog({ all: false, branch: `${base}..${head}` });
+    // The order and selection `git rebase` itself uses
+    const branch = base === '--root' ? head : `${base}..${head}`;
+    return this.getLog({ all: false, branch, order: 'topo', noMerges: true });
   }
 
   // --- Branch & Remote Operations ---
@@ -623,6 +625,15 @@ export class GitService {
       if (await exists(ref)) return ref;
     }
     return name;
+  }
+
+  /** The base for an interactive rebase that includes the given commit. */
+  async getRebaseBase(hash: string): Promise<string> {
+    return this.exec(['rev-parse', '--verify', '--quiet', `${hash}^`]).then(out => out.trim(), () => '--root');
+  }
+
+  async isInCurrentBranch(hash: string): Promise<boolean> {
+    return this.exec(['merge-base', '--is-ancestor', hash, 'HEAD']).then(() => true, () => false);
   }
 
   async getDiffFiles(branch: string): Promise<FileChange[]> {

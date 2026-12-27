@@ -180,23 +180,16 @@ export async function handleRemoteAction(
         if (!secret) {
           throw new Error('Access token or password cannot be empty');
         }
-        let targetUrl = url || await gitService.getRemoteUrl(remote);
+        const targetUrl = url || await gitService.getRemoteUrl(remote);
         if (!targetUrl) {
           throw new Error(`Could not find URL for remote '${remote}'`);
         }
-        if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
-          const parsed = new URL(targetUrl);
-          if (username) {
-            parsed.username = encodeURIComponent(username);
-          }
-          parsed.password = encodeURIComponent(secret);
-          targetUrl = parsed.toString();
+        const saved = await gitService.fetchWithCredentials(remote, targetUrl, username, secret, Boolean(remember));
+        if (remember && !saved) {
+          vscode.window.showWarningMessage(
+            'Signed in, but the token was not saved: git has no credential helper here. Set credential.helper to keep it.',
+          );
         }
-        if (remember) {
-          await gitService.exec(['remote', 'set-url', remote, targetUrl]);
-        }
-        // Test fetch immediately
-        await gitService.exec(['-c', 'http.timeout=15', 'fetch', remote, '--prune']);
         host.view?.webview.postMessage({ type: 'authSuccess', payload: { remote } });
         taskManager.notifyInfo(`Authenticated and fetched '${remote}' successfully.`);
         host.loadInitialData();

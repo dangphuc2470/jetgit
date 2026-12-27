@@ -310,6 +310,49 @@ export class GitService {
     return this.exec(args, 100 * 1024 * 1024, 1, 900000, signal);
   }
 
+  /**
+   * Fetches with a user name and token, and optionally hands them to git's credential helper
+   * (keychain, credential manager). They never go into the config or a command line.
+   * Returns whether they were saved.
+   */
+  async fetchWithCredentials(
+    remote: string, remoteUrl: string, username: string | undefined, secret: string, remember: boolean,
+  ): Promise<boolean> {
+    if (!/^https?:\/\//.test(remoteUrl)) {
+      await this.run(['fetch', remote, '--prune']);
+      return false;
+    }
+    const url = new URL(remoteUrl);
+    const user = username || decodeURIComponent(url.username) || 'oauth2';
+    // Earlier versions stored the token in the URL, where it would win over the new one
+    const storedUrl = await this.getRemoteUrl(remote);
+    const hadSecret = /^https?:\/\/[^/@]*:[^/@]*@/.test(storedUrl);
+    if (hadSecret) {
+      const clean = new URL(storedUrl);
+      clean.username = '';
+      clean.password = '';
+      await this.exec(['remote', 'set-url', remote, clean.toString()]);
+    }
+    try {
+      await this.run([
+        '-c', 'http.timeout=15',
+        '-c', 'credential.helper=', // ignore saved ones, they are what failed
+        '-c', 'credential.helper=!f() { test "$1" = get && echo "username=$JETGIT_USER" && echo "password=$JETGIT_SECRET"; }; f',
+        'fetch', remote, '--prune',
+      ], { env: { JETGIT_USER: user, JETGIT_SECRET: secret } });
+    } catch (err) {
+      if (hadSecret) await this.exec(['remote', 'set-url', remote, storedUrl]);
+      throw err;
+    }
+    if (!remember) return false;
+    url.username = '';
+    url.password = '';
+    const helper = await this.exec(['config', '--get-urlmatch', 'credential.helper', url.toString()]).catch(() => '');
+    if (!helper.trim()) return false;
+    await this.run(['credential', 'approve'], { input: `url=${url}\nusername=${user}\npassword=${secret}\n\n` });
+    return true;
+  }
+
   async getTags(): Promise<TagInfo[]> {
     return branchOps.getTags(this.asBranchContext());
   }

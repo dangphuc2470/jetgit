@@ -292,10 +292,10 @@ export async function handleRemoteAction(
           `Pushing up to ${shortHash}...`,
           async (signal) => {
             const currentBranch = await gitService.getCurrentBranch();
-            const remote = await gitService.getDefaultRemote(currentBranch);
-            await gitService.exec(['push', remote, `${hash}:refs/heads/${currentBranch}`], undefined, undefined, undefined, signal);
+            const target = await gitService.getPushTarget(currentBranch);
+            await gitService.exec(['push', target.remote, `${hash}:refs/heads/${target.branch}`], undefined, undefined, undefined, signal);
             host.loadInitialData();
-            return `Pushed up to ${shortHash} on ${currentBranch}.`;
+            return `Pushed up to ${shortHash} on ${target.remote}/${target.branch}.`;
           },
           { cancellable: true }
         );

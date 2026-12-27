@@ -306,7 +306,7 @@ export class GitService {
     if (depth && depth > 0) {
       args.push(`--depth=${depth}`);
     }
-    args.push(remote, `refs/heads/${branchName}:refs/remotes/${remote}/${branchName}`);
+    args.push(remote, `+refs/heads/${branchName}:refs/remotes/${remote}/${branchName}`);
     return this.exec(args, 100 * 1024 * 1024, 1, 900000, signal);
   }
 
@@ -372,6 +372,10 @@ export class GitService {
 
   async getPushInfo(targetBranch?: string): Promise<PushInfo> {
     return branchOps.getPushInfo(this.asBranchContext(), targetBranch);
+  }
+
+  async getPushTarget(branch: string): Promise<{ remote: string; branch: string }> {
+    return branchOps.getPushTarget(this.asBranchContext(), branch);
   }
 
   async push(
@@ -556,12 +560,26 @@ export class GitService {
     if (options?.noFastForward) {
       args.push('--no-ff');
     }
-    args.push(branch);
+    const ref = await this.branchNotTag(branch);
+    if (ref !== branch) {
+      args.push('-m', `Merge branch '${branch}'`);
+    }
+    args.push(ref);
     return this.exec(args);
   }
 
   async rebase(onto: string): Promise<string> {
-    return this.exec(['rebase', onto]);
+    return this.exec(['rebase', await this.branchNotTag(onto)]);
+  }
+
+  /** Git prefers the tag when a tag and a branch have the same name; the user picked the branch. */
+  private async branchNotTag(name: string): Promise<string> {
+    const exists = (ref: string) => this.exec(['show-ref', '--verify', '--quiet', ref]).then(() => true, () => false);
+    if (!(await exists(`refs/tags/${name}`))) return name;
+    for (const ref of [`refs/heads/${name}`, `refs/remotes/${name}`]) {
+      if (await exists(ref)) return ref;
+    }
+    return name;
   }
 
   async getDiffFiles(branch: string): Promise<FileChange[]> {

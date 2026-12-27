@@ -203,7 +203,7 @@ export async function handleCommitAction(
         await taskManager.runTask(
           `Pushing tag '${tag}' to origin...`,
           async (signal) => {
-            await gitService.exec(['push', 'origin', tag], undefined, undefined, undefined, signal);
+            await gitService.exec(['push', 'origin', `refs/tags/${tag}`], undefined, undefined, undefined, signal);
             return `Pushed tag '${tag}' successfully.`;
           },
           { cancellable: true }

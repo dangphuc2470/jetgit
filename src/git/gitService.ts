@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { LRUCache } from '../cache';
 import { runGit, findRepoRoot, gitDirOf, type GitOperation, type RunGitOptions } from './gitProcess';
-import { encodingOf, encodeText, type TextEncoding } from './gitParsers';
+import { encodingOf, encodeText, parseNameStatus, type TextEncoding } from './gitParsers';
 
 import {
   Commit,
@@ -565,19 +565,7 @@ export class GitService {
   }
 
   async getDiffFiles(branch: string): Promise<FileChange[]> {
-    const output = await this.exec(['diff', '--name-status', '-M', branch]);
-    const changes: FileChange[] = [];
-    for (const line of output.split('\n')) {
-      if (!line.trim()) continue;
-      const parts = line.split('\t');
-      const status = parts[0][0];
-      if (parts.length === 3) {
-        changes.push({ status, path: parts[2], oldPath: parts[1] });
-      } else {
-        changes.push({ status, path: parts[1] });
-      }
-    }
-    return changes;
+    return parseNameStatus(await this.exec(['diff', '--name-status', '-M', '-z', branch]));
   }
 
   async cherryPick(hash: string): Promise<string> {

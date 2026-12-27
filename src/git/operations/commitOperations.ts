@@ -1,5 +1,6 @@
 import { Commit, FileChange, LOG_FORMAT, SEP } from '../gitTypes';
 import { LRUCache } from '../../cache';
+import { parseNameStatus } from '../gitParsers';
 
 export interface CommitExecContext {
   cwd: string;
@@ -11,14 +12,30 @@ export interface CommitExecContext {
 
 export function parseRefs(raw: string): string[] {
   if (!raw.trim()) return [];
-  return raw.split(',').map(r => {
+  return raw.split(', ').map(r => {
     r = r.trim();
     r = r.replace(/^HEAD -> /, '');
     r = r.replace(/^refs\/heads\//, '');
-    r = r.replace(/^refs\/tags\//, 'tag: ');
+    r = r.replace(/^(?:tag: )?refs\/tags\//, 'tag: ');
     r = r.replace(/^refs\/remotes\//, '');
     return r;
   });
+}
+
+/** Checks that a ref exists, fetching a remote branch that is known but not fetched yet. */
+async function ensureRef(ctx: CommitExecContext, ref: string): Promise<boolean> {
+  const exists = () => ctx.exec(['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
+  if (await exists()) return true;
+  const slashIdx = ref.indexOf('/');
+  if (slashIdx === -1) return false;
+  const remote = ref.slice(0, slashIdx);
+  const branch = ref.slice(slashIdx + 1);
+  try {
+    await ctx.exec(['fetch', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]);
+  } catch {
+    return false;
+  }
+  return exists();
 }
 
 export async function getLog(
@@ -71,25 +88,13 @@ export async function getLog(
     args.push('-i');
   }
   if (options.branch) {
-    let branchExists = false;
-    try {
-      await ctx.exec(['rev-parse', '--verify', options.branch]);
-      branchExists = true;
-    } catch {
-      const slashIdx = options.branch.indexOf('/');
-      if (slashIdx !== -1) {
-        const remote = options.branch.slice(0, slashIdx);
-        const leafBranch = options.branch.slice(slashIdx + 1);
-        try {
-          await ctx.exec(['fetch', remote, `refs/heads/${leafBranch}:refs/remotes/${remote}/${leafBranch}`]);
-          await ctx.exec(['rev-parse', '--verify', options.branch]);
-          branchExists = true;
-        } catch {
-          branchExists = false;
-        }
-      }
+    const range = options.branch.split(/\.{2,3}/);
+    const found = await Promise.all(range.map(ref => ensureRef(ctx, ref || 'HEAD')));
+    const missing = range.filter((_, i) => !found[i]);
+    if (range.length > 1 && missing.length > 0) {
+      throw new Error(`Unknown branch or commit: ${missing.join(', ')}`);
     }
-    if (branchExists) {
+    if (missing.length === 0) {
       args.push(options.branch);
     } else if (!args.includes('--branches')) {
       args.push(...LOG_ALL);
@@ -100,7 +105,13 @@ export async function getLog(
     args.push(options.path);
   }
 
-  const output = await ctx.exec(args);
+  const output = await ctx.exec(args).catch(async err => {
+    const hasCommit = await ctx.exec(['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false);
+    if (hasCommit) throw err;
+    // The current branch has no commit yet; other branches may have some
+    const others = args.filter(a => a !== 'HEAD');
+    return others.length < args.length ? ctx.exec(others) : '';
+  });
   const commits: Commit[] = [];
 
   for (const chunk of output.split('\0')) {
@@ -153,22 +164,11 @@ export async function getLog(
   return commits;
 }
 
-export async function getCommitFiles(ctx: CommitExecContext, hash: string): Promise<FileChange[]> {
-  const output = await ctx.exec([
-    'diff-tree', '--no-commit-id', '-r', '--name-status', '-M', hash,
-  ]);
-  const changes: FileChange[] = [];
-  for (const line of output.split('\n')) {
-    if (!line.trim()) continue;
-    const parts = line.split('\t');
-    const status = parts[0][0];
-    if (parts.length === 3) {
-      changes.push({ status, path: parts[2], oldPath: parts[1] });
-    } else {
-      changes.push({ status, path: parts[1] });
-    }
-  }
-  return changes;
+/** Files changed by a commit. A merge is compared with its first parent: what it brought in. */
+export async function getCommitFiles(ctx: Pick<CommitExecContext, 'exec'>, hash: string): Promise<FileChange[]> {
+  return parseNameStatus(await ctx.exec([
+    '-c', 'log.showRoot=true', 'show', '--first-parent', '-m', '--no-show-signature', '--format=', '--name-status', '-M', '-z', hash,
+  ]));
 }
 
 export async function getCommitBranches(ctx: CommitExecContext, hash: string): Promise<string[]> {

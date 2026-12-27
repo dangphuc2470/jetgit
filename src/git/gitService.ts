@@ -1,8 +1,7 @@
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import { LRUCache } from '../cache';
+import { runGit, findRepoRoot, gitDirOf, type RunGitOptions } from './gitProcess';
 
 import {
   Commit,
@@ -33,15 +32,16 @@ export {
   LOG_FORMAT,
 };
 
-const execFileAsync = promisify(execFile);
-
 export class GitService {
   private commitCache = new LRUCache<string, Commit>(5000);
   private discoveredRemoteBranches = new Map<string, BranchInfo[]>();
+  /** The folder that was opened; `cwd` is the top of the repository around it. */
+  private openedDir: string;
   private cwd: string;
 
   constructor(workspaceRoot: string) {
-    this.cwd = workspaceRoot;
+    this.openedDir = workspaceRoot;
+    this.cwd = findRepoRoot(workspaceRoot);
   }
 
   getCwd(): string {
@@ -49,7 +49,8 @@ export class GitService {
   }
 
   setCwd(newCwd: string): void {
-    this.cwd = newCwd;
+    this.openedDir = newCwd;
+    this.cwd = findRepoRoot(newCwd);
     this.commitCache.clear();
     this.discoveredRemoteBranches.clear();
   }
@@ -74,7 +75,7 @@ export class GitService {
             const subPath = path.join(dir, entry.name);
             const subGit = path.join(subPath, '.git');
             if (fs.existsSync(subGit)) {
-              const relName = path.relative(this.cwd, subPath);
+              const relName = path.relative(this.openedDir, subPath);
               results.push({ name: relName, path: subPath });
             } else {
               scanDir(subPath, depth + 1);
@@ -83,84 +84,48 @@ export class GitService {
         }
       } catch {}
     };
-    scanDir(this.cwd, 1);
+    scanDir(this.openedDir, 1);
     return results;
   }
 
   async initRepo(): Promise<void> {
-    await execFileAsync('git', ['init'], { cwd: this.cwd });
+    await runGit(this.openedDir, ['init']);
+    this.cwd = findRepoRoot(this.openedDir);
   }
 
   async exec(
     args: string[],
-    maxBuffer = 10 * 1024 * 1024,
+    maxBuffer?: number,
     retries = 5,
     timeout = 0,
     signal?: AbortSignal
   ): Promise<string> {
-    for (let attempt = 0; attempt < retries; attempt++) {
-      if (signal?.aborted) {
+    return this.run(args, { maxBuffer, timeout, signal }, retries);
+  }
+
+  /** Like `exec`, with stdin and environment. Waits a little for another git command to finish. */
+  async run(args: string[], options: RunGitOptions = {}, retries = 5): Promise<string> {
+    for (let attempt = 0; ; attempt++) {
+      if (options.signal?.aborted) {
         const err = new Error('Git operation cancelled');
         err.name = 'AbortError';
         throw err;
       }
       try {
-        const { stdout } = await execFileAsync('git', args, {
-          cwd: this.cwd,
-          maxBuffer,
-          timeout: timeout > 0 ? timeout : undefined,
-          signal,
-          env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-        });
-        return stdout;
+        return (await runGit(this.cwd, args, options)).toString('utf8');
       } catch (err: any) {
-        if (err?.name === 'AbortError' || signal?.aborted) {
-          throw err;
-        }
-        const isLockError = err?.message && (
-          err.message.includes('index.lock') ||
-          (err.message.includes('Unable to create') && err.message.includes('.lock'))
-        );
-        if (isLockError && attempt < retries - 1) {
-          try {
-            const dotGit = path.join(this.cwd, '.git');
-            let lockPath = path.join(dotGit, 'index.lock');
-            if (fs.existsSync(dotGit) && fs.statSync(dotGit).isFile()) {
-              const content = fs.readFileSync(dotGit, 'utf8').trim();
-              if (content.startsWith('gitdir:')) {
-                const relOrAbs = content.replace(/^gitdir:\s*/, '');
-                const actualGitDir = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(this.cwd, relOrAbs);
-                lockPath = path.join(actualGitDir, 'index.lock');
-              }
-            }
-            if (fs.existsSync(lockPath)) {
-              const stat = fs.statSync(lockPath);
-              if (Date.now() - stat.mtimeMs > 5000) {
-                fs.unlinkSync(lockPath);
-                continue;
-              }
-            }
-          } catch {}
-          await new Promise(res => setTimeout(res, 200 * (attempt + 1)));
-          continue;
-        }
-        throw err;
+        if (err?.name === 'AbortError' || options.signal?.aborted) throw err;
+        // The lock belongs to a running git command (a commit with a slow hook can hold it for
+        // minutes). Never delete it here: that corrupts the commit being made.
+        const isLocked = /Unable to create .*\.lock/.test(err?.stderr || '');
+        if (!isLocked || attempt >= retries - 1) throw err;
+        await new Promise(res => setTimeout(res, 200 * (attempt + 1)));
       }
     }
-    throw new Error('Git command failed after retries');
   }
 
-  async execBuffer(
-    args: string[],
-    maxBuffer = 25 * 1024 * 1024,
-  ): Promise<Buffer> {
-    const { stdout } = await execFileAsync('git', args, {
-      cwd: this.cwd,
-      maxBuffer,
-      encoding: 'buffer',
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    });
-    return stdout as unknown as Buffer;
+  async execBuffer(args: string[], maxBuffer?: number): Promise<Buffer> {
+    return runGit(this.cwd, args, { maxBuffer });
   }
 
   async getRepoRoot(): Promise<string> {
@@ -169,16 +134,7 @@ export class GitService {
   }
 
   async getGitDir(): Promise<string> {
-    try {
-      const out = await this.exec(['rev-parse', '--git-dir']);
-      const dir = out.trim();
-      if (path.isAbsolute(dir)) return dir;
-      const root = await this.getRepoRoot();
-      return path.resolve(root, dir);
-    } catch {
-      const root = await this.getRepoRoot();
-      return path.join(root, '.git');
-    }
+    return gitDirOf(this.cwd);
   }
 
   async removeIndexLock(): Promise<boolean> {
@@ -449,15 +405,11 @@ export class GitService {
         }
       }
 
-      await execFileAsync('git', [
+      await runGit(this.cwd, [
         '-c', 'http.timeout=3',
         '-c', 'ssh.connectTimeout=3',
         'ls-remote', '--heads', remoteName, 'HEAD'
-      ], {
-        cwd: this.cwd,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-        timeout: timeoutMs,
-      });
+      ], { timeout: timeoutMs });
       return { reachable: true, latency: Date.now() - start };
     } catch {
       return { reachable: false, latency: 999999 };

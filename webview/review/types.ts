@@ -9,6 +9,8 @@ export interface DiffBlock {
   isRightEmpty: boolean;
   delCount?: number;
   addCount?: number;
+  /** The new lines as git sees them, with their line endings. */
+  addedLines?: string[];
   staged: boolean;
   patchContent: string;
   visualStart?: number;

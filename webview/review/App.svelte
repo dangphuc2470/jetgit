@@ -10,7 +10,7 @@
     mapLeftToRight,
     mapRightToLeft,
     buildStagedContent,
-    isBlockStaged,
+    markStagedBlocks,
   } from "./diffParser";
   import {
     pushHistoryState,
@@ -934,9 +934,7 @@
       case "stagedDiffUpdated": {
         stagedDiff = msg.payload.stagedDiff || "";
         reviewState.stagedDiff = stagedDiff;
-        for (const b of blocks) {
-          b.staged = isBlockStaged(b, stagedDiff, baseLines, currentLines);
-        }
+        markStagedBlocks(blocks, stagedDiff, baseContent);
         blocks = [...blocks];
         reviewState.blocks = blocks;
         break;

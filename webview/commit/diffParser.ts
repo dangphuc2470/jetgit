@@ -29,7 +29,14 @@ export function parseDiff(rawDiff: string, filePath?: string): any[] {
       };
       hunks.push(currentHunk);
     } else if (currentHunk) {
+      if (line === '' && i === lines.length - 1) break; // end of the diff, not an empty line
       currentHunk.rawLines.push(line);
+      if (line.startsWith('\\')) {
+        // "\ No newline at end of file" belongs to the line before it
+        const last = currentHunk.lines[currentHunk.lines.length - 1];
+        if (last) last.raw += '\n' + line;
+        continue;
+      }
       if (line.startsWith('+')) {
         currentHunk.lines.push({
           type: 'add',

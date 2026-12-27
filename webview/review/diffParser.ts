@@ -2,30 +2,124 @@ import { LINE_HEIGHT, state } from './state';
 import { DiffBlock, ScrollSegment } from './types';
 import { highlightCode, computeWordDiff } from '../shared/syntaxHighlight';
 
-export function isBlockStaged(
-  block: DiffBlock,
-  stagedDiff: string | undefined,
-  baseLines: string[],
-  currentLines: string[]
-): boolean {
-  if (!stagedDiff || !stagedDiff.trim()) return false;
-  if (block.type === 'add' || block.type === 'mod') {
-    for (let i = 0; i < (block.addCount || 0); i++) {
-      const line = currentLines[(block.rightStart - 1) + i];
-      if (line !== undefined && stagedDiff.includes('+' + line)) {
-        return true;
+/** Lines with their line ending, so that a missing newline at the end of the file is kept. */
+function toLines(content: string): string[] {
+  return (content || '').match(/[^\n]*\n|[^\n]+$/g) ?? [];
+}
+
+interface LineEdit { start: number; end: number; added: string[] }
+
+/** Reads a patch into replacements of base lines [start, end), 0-based. */
+function patchEdits(patch: string): LineEdit[] {
+  const edits: LineEdit[] = [];
+  let edit: LineEdit | null = null;
+  let base = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
+  let previous = '';
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('\\')) {
+      if (previous === '+' && edit) edit.added.push(edit.added.pop()!.slice(0, -1));
+      continue;
+    }
+    if (oldLeft <= 0 && newLeft <= 0) {
+      const m = line.match(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/);
+      if (!m) continue;
+      oldLeft = Number(m[2] ?? 1);
+      newLeft = Number(m[3] ?? 1);
+      base = oldLeft === 0 ? Number(m[1]) : Number(m[1]) - 1;
+      edit = null;
+      continue;
+    }
+    previous = line[0];
+    if (previous === '+' || previous === '-') {
+      if (!edit) edits.push(edit = { start: base, end: base, added: [] });
+      if (previous === '+') {
+        edit.added.push(line.slice(1) + '\n');
+        newLeft--;
+      } else {
+        edit.end = ++base;
+        oldLeft--;
       }
+    } else {
+      edit = null;
+      base++;
+      oldLeft--;
+      newLeft--;
     }
   }
-  if (block.type === 'del' || block.type === 'mod') {
-    for (let i = 0; i < (block.delCount || 0); i++) {
-      const line = baseLines[(block.leftStart - 1) + i];
-      if (line !== undefined && stagedDiff.includes('-' + line)) {
-        return true;
+  return edits;
+}
+
+function applyEdits(lines: string[], edits: LineEdit[], start = 0, end = lines.length): string[] {
+  const result: string[] = [];
+  let cur = start;
+  for (const e of edits) {
+    result.push(...lines.slice(cur, e.start), ...e.added);
+    cur = e.end;
+  }
+  return result.concat(lines.slice(cur, end));
+}
+
+/** The base lines a block replaces, as [start, end), 0-based. */
+function baseRange(b: DiffBlock): [number, number] {
+  const start = Math.max(0, b.leftStart - 1);
+  return [start, start + (b.delCount || 0)];
+}
+
+/**
+ * Ticks the blocks that are in the index. The index must be the base with some of the blocks
+ * applied, so look for the choice of blocks that gives exactly its content.
+ */
+export function markStagedBlocks(blocks: DiffBlock[], stagedDiff: string | undefined, baseContent: string): void {
+  for (const b of blocks) b.staged = false;
+  if (blocks.length === 0 || !stagedDiff?.trim()) return;
+
+  const base = toLines(baseContent);
+  const edits = patchEdits(stagedDiff);
+  const index = applyEdits(base, edits);
+  const sorted = [...blocks].sort((a, b) => a.leftStart - b.leftStart);
+  const matchesAt = (pos: number, lines: string[]) => lines.every((l, k) => index[pos + k] === l);
+
+  // steps[i]: positions in the index reachable after i blocks, with the choice that led there
+  type Step = { from: number; staged: boolean };
+  const steps: Map<number, Step>[] = [];
+  let reachable = [0];
+  let cur = 0;
+  for (const b of sorted) {
+    const [start, end] = baseRange(b);
+    const common = base.slice(cur, start);
+    const step = new Map<number, Step>();
+    for (const from of reachable) {
+      if (!matchesAt(from, common)) continue;
+      const pos = from + common.length;
+      for (const [lines, staged] of [[base.slice(start, end), false], [b.addedLines ?? [], true]] as const) {
+        const next = pos + lines.length;
+        if (!step.has(next) && matchesAt(pos, lines)) step.set(next, { from, staged });
       }
     }
+    steps.push(step);
+    reachable = [...step.keys()];
+    cur = end;
   }
-  return false;
+  const rest = base.slice(cur);
+  let pos = index.length - rest.length;
+  if (steps[steps.length - 1].has(pos) && matchesAt(pos, rest)) {
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const step = steps[i].get(pos)!;
+      sorted[i].staged = step.staged;
+      pos = step.from;
+    }
+    return;
+  }
+
+  // Something else is staged too, such as single lines of a block. Tick only whole blocks.
+  for (const b of sorted) {
+    const [start, end] = baseRange(b);
+    const inside = edits.filter(e => e.start <= end && e.end >= start);
+    const isContained = inside.length > 0 && inside.every(e => e.start >= start && e.end <= end);
+    b.staged = isContained && applyEdits(base, inside, start, end).join('') === (b.addedLines ?? []).join('');
+  }
 }
 
 export function buildStagedContent(
@@ -33,47 +127,16 @@ export function buildStagedContent(
   currentContent: string,
   blocks: DiffBlock[]
 ): string {
-  const baseLines = (baseContent || '').split('\n');
-  const currentLines = (currentContent || '').split('\n');
-  const result: string[] = [];
-  let curBaseLine = 1;
-
-  const sorted = [...blocks].sort((a, b) => a.leftStart - b.leftStart);
-
-  for (const b of sorted) {
-    while (curBaseLine < b.leftStart && curBaseLine <= baseLines.length) {
-      result.push(baseLines[curBaseLine - 1]);
-      curBaseLine++;
-    }
-
-    if (b.staged) {
-      if (b.addCount && b.addCount > 0) {
-        for (let i = 0; i < b.addCount; i++) {
-          const cIdx = (b.rightStart - 1) + i;
-          if (cIdx >= 0 && cIdx < currentLines.length) {
-            result.push(currentLines[cIdx]);
-          }
-        }
-      }
-      curBaseLine += (b.delCount || 0);
-    } else {
-      if (b.delCount && b.delCount > 0) {
-        for (let i = 0; i < b.delCount; i++) {
-          if (curBaseLine <= baseLines.length) {
-            result.push(baseLines[curBaseLine - 1]);
-            curBaseLine++;
-          }
-        }
-      }
-    }
-  }
-
-  while (curBaseLine <= baseLines.length) {
-    result.push(baseLines[curBaseLine - 1]);
-    curBaseLine++;
-  }
-
-  return result.join('\n');
+  const base = toLines(baseContent);
+  const current = toLines(currentContent);
+  const edits = blocks
+    .filter(b => b.staged)
+    .sort((a, b) => a.leftStart - b.leftStart)
+    .map(b => {
+      const [start, end] = baseRange(b);
+      return { start, end, added: current.slice(b.rightStart - 1, b.rightStart - 1 + (b.addCount || 0)) };
+    });
+  return applyEdits(base, edits).join('');
 }
 
 export function parseDiffData(rawDiff: string): void {
@@ -153,6 +216,7 @@ export function parseDiffData(rawDiff: string): void {
           newStart: parseInt(match[3], 10),
           newCount: match[4] !== undefined ? parseInt(match[4], 10) : 1,
           diffLines: [],
+          noNewlineAt: new Set<number>(),
           rawLines: [line]
         };
         hunks.push(currentHunk);
@@ -161,6 +225,8 @@ export function parseDiffData(rawDiff: string): void {
       currentHunk.rawLines.push(line);
       if (line.startsWith('+') || line.startsWith('-') || line.startsWith(' ')) {
         currentHunk.diffLines.push(line);
+      } else if (line.startsWith('\\')) {
+        currentHunk.noNewlineAt.add(currentHunk.diffLines.length - 1);
       }
     }
   }
@@ -208,6 +274,7 @@ export function parseDiffData(rawDiff: string): void {
         const startRight = cLine;
         let delCount = 0;
         let addCount = 0;
+        const addedLines: string[] = [];
 
         while (dIdx < hunk.diffLines.length && (hunk.diffLines[dIdx].startsWith('-') || hunk.diffLines[dIdx].startsWith('+'))) {
           const cur = hunk.diffLines[dIdx];
@@ -217,6 +284,7 @@ export function parseDiffData(rawDiff: string): void {
           } else if (cur.startsWith('+')) {
             addCount++;
             cLine++;
+            addedLines.push(cur.slice(1) + (hunk.noNewlineAt.has(dIdx) ? '' : '\n'));
           }
           dIdx++;
         }
@@ -240,15 +308,16 @@ export function parseDiffData(rawDiff: string): void {
           isRightEmpty: addCount === 0,
           delCount,
           addCount,
+          addedLines,
           staged: false,
           patchContent: patch
         };
-        bObj.staged = isBlockStaged(bObj, state.stagedDiff, state.baseLines, state.currentLines);
         blocks.push(bObj);
       }
     }
   });
 
+  markStagedBlocks(blocks, state.stagedDiff, state.baseContent);
   state.blocks = blocks;
   state.segments = buildSegments(hunks, L_total, R_total);
 }

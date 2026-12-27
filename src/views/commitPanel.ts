@@ -26,6 +26,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
   private unversionedFilePaths: string[] = [];
   private allFilePaths: string[] = [];
   private lastStatusHash = '';
+  private reposWithStagedChanges = new Set<GitService>();
   private isRefreshing = false;
   private queuedRefresh = false;
   private skippedFilesCache: { files: any[]; timestamp: number } | null = null;
@@ -260,10 +261,13 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
               const fileName = path.basename(relativePath);
               const fileDir = path.dirname(relativePath);
               const isUntracked = entry.x === '?' && entry.y === '?';
-              const isStaged = entry.x !== ' ' && entry.x !== '?';
+              // A conflicted file is not ready to commit until the user resolves or ticks it
+              const isUnmerged = entry.x === 'U' || entry.y === 'U' || (entry.x === entry.y && /[AD]/.test(entry.x));
+              const isStaged = entry.x !== ' ' && entry.x !== '?' && !isUnmerged;
               const totalChanges = totalChangesMap.get(relativePath) || 0;
               const stagedChanges = stagedChangesMap.get(relativePath) || 0;
-              const isPartiallyStaged = totalChanges > 0 && stagedChanges > 0 && stagedChanges < totalChanges;
+              // Git compares the content: the second letter is set when disk and index differ
+              const isPartiallyStaged = isStaged && entry.y !== ' ';
               const uniquePath = isMultiRepo ? `${repo.name}/${relativePath}` : relativePath;
 
               return {
@@ -382,6 +386,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
       this.changesFilePaths = changesFiles.map(f => f.path);
       this.unversionedFilePaths = unversionedFiles.map(f => f.path);
       this.allFilePaths = sortedFiles.map(f => f.path);
+      this.reposWithStagedChanges = new Set(allFiles.filter(f => f.staged).map(f => f.gitService));
       this.lastStatusHash = sortedFiles.map(f => `${f.status}:${f.path}:${f.totalChanges}:${f.staged}`).join('\n');
 
       this.view.webview.postMessage({
@@ -825,7 +830,9 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
               groups.get(gs)!.push(rel);
             }
           } else {
-            groups.set(this.gitService, []);
+            // Nothing ticked: commit what is staged, such as single blocks of a file
+            const withStaged = this.reposWithStagedChanges.size > 0 ? this.reposWithStagedChanges : [this.gitService];
+            for (const gs of withStaged) groups.set(gs, []);
           }
 
           for (const [gs, paths] of groups) {
@@ -856,7 +863,9 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
               groups.get(gs)!.push(rel);
             }
           } else {
-            groups.set(this.gitService, []);
+            // Nothing ticked: commit what is staged, such as single blocks of a file
+            const withStaged = this.reposWithStagedChanges.size > 0 ? this.reposWithStagedChanges : [this.gitService];
+            for (const gs of withStaged) groups.set(gs, []);
           }
 
           for (const [gs, paths] of groups) {

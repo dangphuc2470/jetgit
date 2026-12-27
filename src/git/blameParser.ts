@@ -1,8 +1,5 @@
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import { LRUCache } from '../cache';
-
-const execFileAsync = promisify(execFile);
+import { runGit } from './gitProcess';
 
 export interface BlameLine {
   hash: string;
@@ -21,8 +18,8 @@ export interface BlameResult {
 
 const blameCache = new LRUCache<string, BlameResult>(200);
 
-export function invalidateBlameCache(file: string): void {
-  blameCache.delete(file);
+export function invalidateBlameCache(cwd: string, file: string): void {
+  blameCache.delete(`${cwd}:${file}`);
 }
 
 export function clearBlameCache(): void {
@@ -34,14 +31,8 @@ export async function getBlame(cwd: string, file: string): Promise<BlameResult> 
   const cached = blameCache.get(cacheKey);
   if (cached) return cached;
 
-  const { stdout } = await execFileAsync('git', [
-    'blame', '--line-porcelain', file,
-  ], {
-    cwd,
-    maxBuffer: 10 * 1024 * 1024,
-  });
-
-  const lines = parseLinePorcelain(stdout);
+  const stdout = await runGit(cwd, ['blame', '--line-porcelain', '--', file]);
+  const lines = parseLinePorcelain(stdout.toString('utf8'));
   const result: BlameResult = { lines, file };
   blameCache.set(cacheKey, result);
   return result;
@@ -54,7 +45,7 @@ function parseLinePorcelain(output: string): BlameLine[] {
 
   while (i < rawLines.length) {
     const headerLine = rawLines[i];
-    if (!headerLine || !headerLine.match(/^[0-9a-f]{40}\s/)) {
+    if (!headerLine || !headerLine.match(/^(?:[0-9a-f]{40}|[0-9a-f]{64})\s/)) {
       i++;
       continue;
     }

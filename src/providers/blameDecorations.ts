@@ -56,7 +56,7 @@ export class BlameDecorationProvider implements vscode.Disposable {
     this.disposables.push(
       vscode.workspace.onDidSaveTextDocument(doc => {
         const relativePath = vscode.workspace.asRelativePath(doc.uri);
-        invalidateBlameCache(relativePath);
+        invalidateBlameCache(this.workspaceRoot, relativePath);
         this.blameData.delete(doc.uri.toString());
         const editor = vscode.window.visibleTextEditors.find(
           e => e.document.uri.toString() === doc.uri.toString(),

@@ -96,7 +96,7 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
       item.description = path.dirname(element.path);
       item.contextValue = 'changelist-file';
       item.resourceUri = vscode.Uri.joinPath(
-        vscode.Uri.file(this.workspaceRoot),
+        vscode.Uri.file(this.gitService.getCwd()), // file paths are relative to the repository
         element.path,
       );
       item.command = {
@@ -240,8 +240,7 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
     if (!message) return;
 
     try {
-      await this.gitService.stageFiles(cl.files);
-      await this.gitService.commit(message);
+      await this.gitService.commitOnly(message, cl.files);
       cl.files = [];
       this.save();
       this._onDidChangeTreeData.fire(undefined);

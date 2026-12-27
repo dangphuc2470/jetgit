@@ -253,13 +253,20 @@ export class GitService {
     return commitOps.commitFiles(this.asCommitContext(), message, filesToStage, amend);
   }
 
-  async commitAndPush(message: string, filesToStage?: string[], amend = false): Promise<string> {
-    await this.commitFiles(message, filesToStage, amend);
-    return await this.push();
-  }
-
-  async commit(message: string): Promise<void> {
-    await this.exec(['commit', '-m', message]);
+  /** Commits only these files and leaves everything else that is staged as it is. */
+  async commitOnly(message: string, paths: string[]): Promise<void> {
+    await this.stageFiles(paths);
+    if (operationInProgress(this.cwd)) {
+      // Git refuses to commit a selection of files in the middle of a merge
+      await this.exec(['commit', '-m', message]);
+      return;
+    }
+    const status = await this.getStatus();
+    const renamedFrom = status.filter(s => s.x === 'R' && s.origPath && paths.includes(s.path)).map(s => s.origPath!);
+    await this.run(
+      ['--literal-pathspecs', 'commit', '-m', message, '--only', '--pathspec-from-file=-', '--pathspec-file-nul'],
+      { input: [...paths, ...renamedFrom].join('\0') },
+    );
   }
 
   async showFileAtCommit(hash: string, filePath: string): Promise<string> {

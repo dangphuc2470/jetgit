@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { LRUCache } from '../cache';
-import { runGit, findRepoRoot, gitDirOf, type GitOperation, type RunGitOptions } from './gitProcess';
+import { runGit, findRepoRoot, gitDirOf, operationInProgress, type GitOperation, type RunGitOptions } from './gitProcess';
 import { encodingOf, encodeText, parseNameStatus, type TextEncoding } from './gitParsers';
+import { RebaseHandler } from './rebaseHandler';
 
 import {
   Commit,
@@ -167,6 +168,33 @@ export class GitService {
 
   async abortOperation(op: GitOperation): Promise<void> {
     await this.exec([op, '--abort']);
+  }
+
+  /**
+   * Continues a rebase, cherry-pick or revert after its conflicts were resolved.
+   * A merge is finished by committing instead.
+   */
+  async continueOperation(): Promise<{ operation: GitOperation | null; success: boolean; error?: string }> {
+    const operation = operationInProgress(this.cwd);
+    if (operation === 'rebase') {
+      return { operation, ...await new RebaseHandler(this.cwd).continueRebase() };
+    }
+    if (operation !== 'cherry-pick' && operation !== 'revert') {
+      return { operation, success: false, error: 'There is no rebase, cherry-pick or revert to continue.' };
+    }
+    const env = { GIT_EDITOR: 'true' };
+    try {
+      await this.run([operation, '--continue'], { env });
+      return { operation, success: true };
+    } catch (err: any) {
+      // The resolution equals what is already there, so this commit has nothing left to add
+      if (/is now empty|nothing to commit/i.test(`${err.stdout}${err.stderr}`)) {
+        await this.run([operation, '--skip'], { env });
+        return { operation, success: true };
+      }
+      const hasConflicts = (await this.getUnmergedFiles()).length > 0;
+      return { operation, success: false, error: hasConflicts ? 'conflict' : err.stderr || err.message };
+    }
   }
 
   async getCurrentUser(): Promise<{ name: string; email: string }> {

@@ -16,6 +16,7 @@
     yoursBranch?: string;
     theirsBranch?: string;
     conflicts?: ConflictFile[];
+    operation?: string | null;
   }
 
   let conflictInfo = $state<ConflictInfo>({});
@@ -200,6 +201,12 @@
       <input type="checkbox" bind:checked={groupByDir} class="as-checkbox" />
       <span>Group files by directory</span>
     </label>
+    <!-- A merge is finished by committing; the others go on to their next commit -->
+    {#if conflicts.length === 0 && conflictInfo.operation && conflictInfo.operation !== "merge"}
+      <button class="as-btn-primary as-btn-continue" onclick={() => postMessage("continueOperation")}>
+        Continue {conflictInfo.operation}
+      </button>
+    {/if}
     <button class="as-btn as-btn-close" onclick={closeDialog}>Close</button>
   </div>
 </div>
@@ -454,6 +461,11 @@
     width: 14px;
     height: 14px;
     margin: 0;
+  }
+
+  .as-btn-continue {
+    margin-left: auto;
+    margin-right: 8px;
   }
 
   .as-btn-close {

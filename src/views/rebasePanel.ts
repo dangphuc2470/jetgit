@@ -3,6 +3,7 @@ import { GitService } from '../git/gitService';
 import { RebaseHandler, type RebaseTodoItem } from '../git/rebaseHandler';
 import { RebaseToExtensionMessage, ExtensionToRebaseMessage } from '../shared/protocol';
 import { getJetGitSettings } from '../utils/settings';
+import { showRebaseStopped } from './graphActions/conflictResolution';
 
 export class RebasePanel {
   public static currentPanel: RebasePanel | undefined;
@@ -119,6 +120,9 @@ export class RebasePanel {
               vscode.commands.executeCommand('jetgit.resolveConflicts');
             }
           });
+          this.panel.dispose();
+        } else if (result.error === 'stopped') {
+          showRebaseStopped(this.gitService);
           this.panel.dispose();
         } else {
           vscode.window.showErrorMessage(`Rebase failed: ${result.error}`);

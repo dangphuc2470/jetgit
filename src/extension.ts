@@ -16,6 +16,7 @@ import { BlameDecorationProvider } from './providers/blameDecorations';
 import { MergeProvider } from './providers/mergeProvider';
 import { GitContentProvider } from './providers/gitContentProvider';
 import {
+  continueOperation,
   handleCheckoutWithConflictResolution,
   handleMergeWithConflictResolution,
   handleRebaseWithConflictResolution,
@@ -244,6 +245,13 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('jetgit.resolveConflicts', async () => {
       await ConflictsDialogPanel.createOrShow(context.extensionUri, gitService);
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('jetgit.continueOperation', async () => {
+      await continueOperation(gitService);
+      commitViewProvider.refresh();
     }),
   );
 

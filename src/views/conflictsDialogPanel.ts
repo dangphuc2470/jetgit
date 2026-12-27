@@ -138,6 +138,11 @@ export class ConflictsDialogPanel {
         this.dispose();
         break;
       }
+      case 'continueOperation': {
+        this.dispose();
+        await vscode.commands.executeCommand('jetgit.continueOperation');
+        break;
+      }
       case 'acceptYours': {
         const filePath = msg.payload?.path;
         if (filePath) {

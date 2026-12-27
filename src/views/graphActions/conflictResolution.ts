@@ -24,6 +24,36 @@ export {
   isBranchAlreadyExistsError,
 };
 
+/** Continues a stopped rebase, cherry-pick or revert and tells the user where it stands. */
+export async function continueOperation(gitService: GitService): Promise<void> {
+  try {
+    const { operation, success, error } = await gitService.continueOperation();
+    const name = operation === 'cherry-pick' ? 'Cherry-pick' : operation === 'revert' ? 'Revert' : 'Rebase';
+    if (success) {
+      vscode.window.showInformationMessage(`${name} completed successfully.`);
+    } else if (error === 'conflict') {
+      vscode.window.showWarningMessage(`${name} has conflicts to resolve before it can continue.`);
+      await vscode.commands.executeCommand('jetgit.resolveConflicts');
+    } else if (error === 'stopped') {
+      showRebaseStopped(gitService);
+    } else {
+      vscode.window.showErrorMessage(`Continue failed: ${error}`);
+    }
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Continue failed: ${err?.message || err}`);
+  }
+  vscode.commands.executeCommand('jetgit.refreshGraph');
+}
+
+export function showRebaseStopped(gitService: GitService): void {
+  vscode.window.showInformationMessage(
+    'Rebase stopped at a commit to edit. Change and stage what you need, then continue.',
+    'Continue Rebase',
+  ).then(choice => {
+    if (choice === 'Continue Rebase') return continueOperation(gitService);
+  });
+}
+
 export async function withSmartStashOnConflict(
   gitService: GitService,
   actionLabel: SmartActionLabel,

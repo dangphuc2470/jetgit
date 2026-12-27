@@ -132,6 +132,11 @@
     },
     "commands": [
       {
+        "command": "jetgit.continueOperation",
+        "title": "Continue Rebase / Cherry-Pick / Revert",
+        "category": "JetGit"
+      },
+      {
         "command": "jetgit.openCommit",
         "title": "Open Commit Tool Window",
         "category": "JetGit",

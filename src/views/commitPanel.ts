@@ -14,6 +14,7 @@ import { ChangelistTreeProvider } from './changelistTree';
 import { getJetGitSettings } from '../utils/settings';
 import { gitErrorText } from '../git/gitProcess';
 import { isIndexLockError } from '../git/conflictUtils';
+import { continueOperation } from './graphActions/conflictResolution';
 
 export class CommitViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'jetgit.commitView';
@@ -936,19 +937,24 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
       }
       case 'abortMerge': {
         const confirmed = await vscode.window.showWarningMessage(
-          'Are you sure you want to abort the current merge/rebase? All uncommitted merge changes will be lost.',
+          'Are you sure you want to abort the current operation? All uncommitted changes made to resolve it will be lost.',
           { modal: true },
           'Abort'
         );
         if (confirmed === 'Abort') {
           try {
             await this.gitService.abortMerge();
-            vscode.window.showInformationMessage('Merge/rebase aborted.');
+            vscode.window.showInformationMessage('Operation aborted.');
             await this.refresh();
           } catch (err: any) {
             vscode.window.showErrorMessage(`Abort failed: ${err.message}`);
           }
         }
+        break;
+      }
+      case 'continueOperation': {
+        await continueOperation(this.gitService);
+        await this.refresh();
         break;
       }
       case 'openConflictsDialog': {

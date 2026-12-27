@@ -213,6 +213,7 @@ export type CommitToExtensionMessage =
   | { type: 'acceptTheirs'; payload: { path: string } }
   | { type: 'openMergeEditor'; payload: { path: string } }
   | { type: 'abortMerge' }
+  | { type: 'continueOperation' }
   | { type: 'openConflictsDialog' }
   | { type: 'generateAiCommitMessage'; payload?: { files?: string[] } }
   | { type: 'openDiffInEditor'; payload: string }
@@ -386,7 +387,8 @@ export type ConflictsToExtensionMessage =
   | { type: 'close' }
   | { type: 'acceptYours'; payload: { path: string } }
   | { type: 'acceptTheirs'; payload: { path: string } }
-  | { type: 'openMergeEditor'; payload: { path: string } };
+  | { type: 'openMergeEditor'; payload: { path: string } }
+  | { type: 'continueOperation' };
 
 
 // ============================================================================

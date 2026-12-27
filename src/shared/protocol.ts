@@ -39,16 +39,26 @@ export interface FileDiffPayload {
   focusOffset?: number;
   jumpDirection?: number;
   fromFileList?: boolean;
+  selection?: ReviewSelectionInfo | null;
+  keepListFocus?: boolean;
+}
+
+export interface ReviewSelectionInfo {
+  path: string;
+  key?: string;
+  checked: boolean;
 }
 
 export type ExtensionToReviewMessage =
   | { type: 'fileDiff'; payload: FileDiffPayload }
   | { type: 'jumpDiff'; payload: { direction: number; fromFileList?: boolean } }
   | { type: 'stagedDiffUpdated'; payload: { stagedDiff: string } }
+  | { type: 'commitSelection'; payload: ReviewSelectionInfo | null }
   | { type: 'themeTokens'; payload: Record<string, string> };
 
 export type ReviewToExtensionMessage =
   | { type: 'ready' }
+  | { type: 'checkReviewFile'; payload: { path: string; checked: boolean } }
   | { type: 'refreshDiff'; payload?: string }
   | { type: 'navigateFile'; payload: number }
   | {
@@ -128,7 +138,8 @@ export type ExtensionToCommitMessage =
   | { type: 'generateAiError' }
   | { type: 'fileDiff'; payload: { path: string; diff: string } }
   | { type: 'themeTokens'; payload: Record<string, string> }
-  | { type: 'skippedFiles'; payload: { files: any[] } };
+  | { type: 'skippedFiles'; payload: { files: any[] } }
+  | { type: 'checkReviewFile'; payload: { key: string; checked: boolean } };
 
 export type CommitToExtensionMessage =
   | { type: 'ready' }
@@ -143,6 +154,8 @@ export type CommitToExtensionMessage =
             jumpDiff?: boolean;
             fromFileList?: boolean;
             direction?: number;
+            preserveFocus?: boolean;
+            fileSelection?: boolean;
           };
     }
   | {
@@ -154,8 +167,13 @@ export type CommitToExtensionMessage =
             jumpDiff?: boolean;
             fromFileList?: boolean;
             direction?: number;
+            preserveFocus?: boolean;
+            fileSelection?: boolean;
           };
     }
+  | { type: 'previewIndex'; payload: { filePath: string; side: 'staged' | 'unstaged'; preserveFocus?: boolean } }
+  | { type: 'commitSelection'; payload: { checked: string[]; mode: 'staging' | 'changelists' } }
+  | { type: 'workflowWarning'; payload: string }
   | { type: 'stageFile'; payload: string }
   | { type: 'stageFiles'; payload: string[] }
   | { type: 'unstageFile'; payload: string }
@@ -168,6 +186,7 @@ export type CommitToExtensionMessage =
         message: string;
         files?: string[];
         amend?: boolean;
+        mode?: 'staging' | 'changelists';
       };
     }
   | {
@@ -176,6 +195,7 @@ export type CommitToExtensionMessage =
         message: string;
         files?: string[];
         amend?: boolean;
+        mode?: 'staging' | 'changelists';
       };
     }
   | { type: 'generateCommitMessage'; payload?: { files?: string[] } }

@@ -13,6 +13,10 @@ import { getJetGitSettings } from '../utils/settings';
 export class GraphViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'jetgit.logView';
   private view?: vscode.WebviewView;
+
+  public get isVisible(): boolean {
+    return Boolean(this.view?.visible);
+  }
   private allCommits: Commit[] = [];
   private graphNodes: GraphNode[] = [];
   private isLoadingMore = false;

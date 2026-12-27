@@ -12,16 +12,26 @@ export function closeContextMenu(): void {
   }
 }
 
-export function showFileContextMenu(e: MouseEvent, file: CommitFile, vscode: any, onRender?: () => void): void {
+export function showFileContextMenu(
+  e: MouseEvent,
+  file: CommitFile,
+  vscode: any,
+  onRender?: () => void,
+  /** Rows the actions apply to: the whole selection when the clicked row is part of it. */
+  chosen: CommitFile[] = [file],
+  /** Stage (remove=false) or unstage (remove=true) the given rows. */
+  updateIndex: (items: CommitFile[], remove: boolean) => void = (items, remove) =>
+    vscode.postMessage({ type: remove ? 'unstageFiles' : 'stageFiles', payload: items.map(f => f.path) }),
+  /** Open the diff for a row (Staging Area rows open index-vs-HEAD / worktree-vs-index). */
+  preview: (f: CommitFile) => void = (f) =>
+    vscode.postMessage({ type: 'openReviewInCenter', payload: f.path }),
+): void {
   e.preventDefault();
   e.stopPropagation();
   lastContextMenuOpenedAt = Date.now();
   closeContextMenu();
 
   state.selectedFile = file.path;
-  document.querySelectorAll('.file-item').forEach(el => el.classList.remove('selected'));
-  const currentItem = e.currentTarget as HTMLElement | null;
-  if (currentItem) currentItem.classList.add('selected');
 
   const menu = document.createElement('div');
   menu.className = 'as-context-menu';
@@ -36,8 +46,12 @@ export function showFileContextMenu(e: MouseEvent, file: CommitFile, vscode: any
   const optKey = isMac ? '⌥' : 'Alt+';
   const cmdKey = isMac ? '⌘' : 'Ctrl+';
 
-  const isStaged = file.staged && !file.partiallyStaged;
-  const vcsActionLabel = file.isUntracked ? 'Add to VCS' : (isStaged ? 'Unstage' : 'Add to VCS');
+  // In Staging Area rows the side decides; in Changes rows the whole selection must be fully staged to offer "Unstage".
+  const isStaged = file.side
+    ? file.side === 'staged'
+    : chosen.every(f => f.staged && f.workStatus === ' ');
+  const vcsActionLabel = isStaged ? 'Unstage' : (file.side ? 'Stage' : 'Add to VCS');
+  const vcsShortcut = isStaged && isMac ? '⇧⌥⌘A' : isStaged ? 'Ctrl+Alt+Shift+A' : `${optKey}${cmdKey}A`;
 
   const svgRollback = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><g fill="currentColor" fill-rule="evenodd" transform="translate(2 1)"><polygon points="0 0 4 4 0 8" transform="matrix(-1 0 0 1 4 0)"/><path d="M4.15058343,11 L8.06891179,11 C9.72576604,11 11.0689118,9.65685425 11.0689118,8 C11.0689118,6.34314575 9.72576604,5 8.06891179,5 L4.03764586,5 L4,3 L8,3 C10.7614237,3 13,5.23857625 13,8 C13,10.7614237 10.7614237,13 8,13 L4.18822929,13 L4.15058343,11 Z"/></g></svg>`;
   const svgDiff = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.85355 8.14645C5.65829 7.95118 5.34171 7.95118 5.14645 8.14645C4.95118 8.34171 4.95118 8.65829 5.14645 8.85355L7.29289 11H0.5C0.223858 11 0 11.2239 0 11.5C0 11.7761 0.223858 12 0.5 12H7.29289L5.14645 14.1464C4.95118 14.3417 4.95118 14.6583 5.14645 14.8536C5.34171 15.0488 5.65829 15.0488 5.85355 14.8536L8.85355 11.8536L9.20711 11.5L8.85355 11.1464L5.85355 8.14645Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M10.1464 1.14645C10.3417 0.951184 10.6583 0.951184 10.8536 1.14645C11.0488 1.34171 11.0488 1.65829 10.8536 1.85355L8.70711 4H15.5C15.7761 4 16 4.22386 16 4.5C16 4.77614 15.7761 5 15.5 5H8.70711L10.8536 7.14645C11.0488 7.34171 11.0488 7.65829 10.8536 7.85355C10.6583 8.04882 10.3417 8.04882 10.1464 7.85355L7.14645 4.85355L6.79289 4.5L7.14645 4.14645L10.1464 1.14645Z"/></svg>`;
@@ -69,6 +83,11 @@ export function showFileContextMenu(e: MouseEvent, file: CommitFile, vscode: any
       label: 'Show Diff',
       shortcut: `${cmdKey}D`,
       icon: svgDiff,
+      action: () => preview(file)
+    },
+    {
+      label: 'Review & Stage Hunks…',
+      icon: svgDiff,
       action: () => vscode.postMessage({ type: 'openReviewInCenter', payload: file.path })
     },
     {
@@ -88,9 +107,7 @@ export function showFileContextMenu(e: MouseEvent, file: CommitFile, vscode: any
       shortcut: 'F6',
       icon: svgChangelist,
       action: () => {
-        const selected = state.checkedFiles.has(file.path) && state.checkedFiles.size > 1
-          ? Array.from(state.checkedFiles)
-          : [file.path];
+        const selected = chosen.map(f => f.path);
         vscode.postMessage({ type: 'promptMoveToChangelist', payload: { files: selected } });
       }
     },
@@ -108,15 +125,9 @@ export function showFileContextMenu(e: MouseEvent, file: CommitFile, vscode: any
     },
     {
       label: vcsActionLabel,
-      shortcut: `${optKey}${cmdKey}A`,
+      shortcut: vcsShortcut,
       icon: isStaged ? svgUnstage : svgAddVcs,
-      action: () => {
-        if (isStaged) {
-          vscode.postMessage({ type: 'unstageFile', payload: file.path });
-        } else {
-          vscode.postMessage({ type: 'stageFile', payload: file.path });
-        }
-      }
+      action: () => updateIndex(chosen, isStaged)
     },
     { separator: true },
     {

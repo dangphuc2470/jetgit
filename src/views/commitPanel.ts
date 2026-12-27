@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { GitService, type StatusEntry } from '../git/gitService';
+import * as workflow from '../git/workflow';
 import { GitContentProvider } from '../providers/gitContentProvider';
 import { CommitReviewPanel } from './commitReviewPanel';
 import { PushDialogPanel } from './pushDialogPanel';
@@ -19,7 +20,12 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private changelistTree?: ChangelistTreeProvider;
   private graphViewProvider?: { refresh: () => void | Promise<void> };
-  private fileRepoMap = new Map<string, { relativePath: string; repoPath: string; repoName: string; gitService: GitService }>();
+  /** Commit mode reported by the webview: the Changes tree (changelists) or the Staging Area. */
+  public displayMode: 'staging' | 'changelists' = 'changelists';
+  /** Files checked for the next commit in changelists mode. Keys match `fileRepoMap`. */
+  public commitSelection = new Set<string>();
+  private workflowBusy = false;
+  public fileRepoMap = new Map<string, { relativePath: string; repoPath: string; repoName: string; gitService: GitService }>();
   private changesFilePaths: string[] = [];
   private unversionedFilePaths: string[] = [];
   private allFilePaths: string[] = [];
@@ -38,6 +44,11 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
     CommitReviewPanel.onFileNavigateListener = (filePath: string) => {
       this.selectFile(filePath);
     };
+  }
+
+  /** Lets the open review panel post `checkReviewFile` into this view (used by ReviewWorkflowOwner). */
+  public postToWebview(message: ExtensionToCommitMessage): void {
+    this.view?.webview.postMessage(message);
   }
 
   public setGraphViewProvider(graphViewProvider: { refresh: () => void | Promise<void> }): void {
@@ -235,7 +246,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           try {
             await repo.gitService.unmaskAllAssumeUnchanged();
             const [statusEntries, mergeMsg, recentMsgs, stashes, totalDiff, cachedDiff, conflictInfo] = await Promise.all([
-              repo.gitService.getStatus(),
+              workflow.status(repo.gitService),
               repo.gitService.getMergeMessage().catch(() => ''),
               repo.gitService.getRecentCommitMessages(10).catch(() => []),
               repo.gitService.getStashes().catch(() => []),
@@ -273,6 +284,9 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
                 name: fileName,
                 dir: fileDir === '.' ? '' : fileDir,
                 status: entry.y !== ' ' ? entry.y : entry.x,
+                indexStatus: entry.x,
+                workStatus: entry.y,
+                origPath: entry.origPath,
                 staged: isStaged,
                 isUntracked,
                 totalChanges,
@@ -559,6 +573,9 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
         const jumpDiff = typeof msg.payload === 'object' ? Boolean(msg.payload?.jumpDiff) : false;
         const fromFileList = typeof msg.payload === 'object' ? Boolean(msg.payload?.fromFileList) : false;
         const direction = typeof msg.payload === 'object' ? (msg.payload?.direction || 1) : 1;
+        const preserveFocus = typeof msg.payload === 'object' ? Boolean(msg.payload?.preserveFocus) : false;
+        // Only Changes-tree opens bind the review's "Include in commit" checkbox to this panel.
+        const fileSelection = typeof msg.payload === 'object' ? Boolean(msg.payload?.fileSelection) : false;
         this.log.appendLine(`[CommitPanel] openReviewInCenter for file: ${filePath}`);
         if (filePath) {
           try {
@@ -580,6 +597,8 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
               false,
               undefined,
               this.log,
+              preserveFocus,
+              fileSelection ? this : null,
             );
             if (jumpDiff) {
               panel.focusAndJumpDiff(direction, fromFileList);
@@ -606,30 +625,22 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
         }
         break;
       }
-      case 'stageFiles': {
-        const filePaths = msg.payload as string[];
-        if (!filePaths || filePaths.length === 0) return;
+      case 'stageFiles':
+      case 'unstageFiles': {
         try {
-          const groups = new Map<GitService, string[]>();
-          for (const p of filePaths) {
-            const mapped = this.fileRepoMap.get(p);
-            const gs = mapped ? mapped.gitService : this.gitService;
-            const rel = mapped ? mapped.relativePath : p;
-            if (!groups.has(gs)) groups.set(gs, []);
-            groups.get(gs)!.push(rel);
+          // Index updates go through workflow.changeIndex so that the file list is re-validated
+          // against `git status` right before running `git add` / `git reset`.
+          for (const [gs, paths] of workflow.groups(this.fileRepoMap, msg.payload as string[])) {
+            await workflow.changeIndex(gs, paths, msg.type === 'unstageFiles');
           }
-          for (const [gs, paths] of groups) {
-            await gs.stageFiles(paths);
+          const review = CommitReviewPanel.currentPanel;
+          if (review && !review.readOnlyMode && review.getCurrentFilePath()) {
+            await review.loadFile(review.getCurrentFilePath(), undefined, false, undefined, true);
           }
-          if (CommitReviewPanel.currentPanel) {
-            const current = CommitReviewPanel.currentPanel.getCurrentFilePath();
-            if (current && filePaths.some(p => (this.fileRepoMap.get(p)?.relativePath || p) === current)) {
-              await CommitReviewPanel.currentPanel.loadFile(current, [current]);
-            }
-          }
-          await this.refresh();
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Stage failed: ${err.message}`);
+          vscode.window.showErrorMessage(`Index update failed: ${err.message}`);
+        } finally {
+          await this.refresh();
         }
         break;
       }
@@ -642,33 +653,6 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           await targetService.unstageFile(targetPath);
           if (CommitReviewPanel.currentPanel && CommitReviewPanel.currentPanel.getCurrentFilePath() === targetPath) {
             await CommitReviewPanel.currentPanel.loadFile(targetPath, this.getReviewFilesList(filePath));
-          }
-          await this.refresh();
-        } catch (err: any) {
-          vscode.window.showErrorMessage(`Unstage failed: ${err.message}`);
-        }
-        break;
-      }
-      case 'unstageFiles': {
-        const filePaths = msg.payload as string[];
-        if (!filePaths || filePaths.length === 0) return;
-        try {
-          const groups = new Map<GitService, string[]>();
-          for (const p of filePaths) {
-            const mapped = this.fileRepoMap.get(p);
-            const gs = mapped ? mapped.gitService : this.gitService;
-            const rel = mapped ? mapped.relativePath : p;
-            if (!groups.has(gs)) groups.set(gs, []);
-            groups.get(gs)!.push(rel);
-          }
-          for (const [gs, paths] of groups) {
-            await gs.unstageFiles(paths);
-          }
-          if (CommitReviewPanel.currentPanel) {
-            const current = CommitReviewPanel.currentPanel.getCurrentFilePath();
-            if (current && filePaths.some(p => (this.fileRepoMap.get(p)?.relativePath || p) === current)) {
-              await CommitReviewPanel.currentPanel.loadFile(current, [current]);
-            }
           }
           await this.refresh();
         } catch (err: any) {
@@ -811,67 +795,73 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
         }
         break;
       }
-      case 'commit': {
-        const { message, files: targetFiles, amend } = msg.payload;
+      case 'commit':
+      case 'commitAndPush': {
+        // Guard against double-clicks: a second commit while one is running would race on the index.
+        if (this.workflowBusy) break;
+        this.workflowBusy = true;
         try {
-          const groups = new Map<GitService, string[]>();
-          if (targetFiles && targetFiles.length > 0) {
-            for (const filePath of targetFiles) {
-              const mapped = this.fileRepoMap.get(filePath);
-              const gs = mapped ? mapped.gitService : this.gitService;
-              const rel = mapped ? mapped.relativePath : filePath;
-              if (!groups.has(gs)) groups.set(gs, []);
-              groups.get(gs)!.push(rel);
-            }
-          } else {
-            groups.set(this.gitService, []);
-          }
-
+          const { message, files, amend, mode } = msg.payload;
+          const groups = workflow.groups(this.fileRepoMap, files ?? []);
           for (const [gs, paths] of groups) {
-            await gs.commitFiles(message, paths.length > 0 ? paths : undefined, amend);
+            await workflow.commit(gs, paths, mode ?? 'changelists', message, Boolean(amend));
           }
           vscode.window.showInformationMessage('Committed successfully.');
           this.view?.webview.postMessage({ type: 'commitSuccess' });
-          await this.refresh();
           this.graphViewProvider?.refresh();
           this.changelistTree?.syncChangelists();
           vscode.commands.executeCommand('jetgit.refreshGraph');
           vscode.commands.executeCommand('jetgit.refreshChangelists');
+          if (msg.type === 'commitAndPush') await this.openPushDialog();
         } catch (err: any) {
           vscode.window.showErrorMessage(`Commit failed: ${err.message}`);
+        } finally {
+          this.workflowBusy = false;
+          await this.refresh();
         }
         break;
       }
-      case 'commitAndPush': {
-        const { message, files: targetFiles, amend } = msg.payload;
+      case 'commitSelection': {
+        this.commitSelection = new Set(msg.payload.checked);
+        this.displayMode = msg.payload.mode;
+        CommitReviewPanel.currentPanel?.refreshSelection(this);
+        break;
+      }
+      case 'previewIndex': {
         try {
-          const groups = new Map<GitService, string[]>();
-          if (targetFiles && targetFiles.length > 0) {
-            for (const filePath of targetFiles) {
-              const mapped = this.fileRepoMap.get(filePath);
-              const gs = mapped ? mapped.gitService : this.gitService;
-              const rel = mapped ? mapped.relativePath : filePath;
-              if (!groups.has(gs)) groups.set(gs, []);
-              groups.get(gs)!.push(rel);
-            }
-          } else {
-            groups.set(this.gitService, []);
-          }
-
-          for (const [gs, paths] of groups) {
-            await gs.commitFiles(message, paths.length > 0 ? paths : undefined, amend);
-          }
-          vscode.window.showInformationMessage('Committed successfully.');
-          this.view?.webview.postMessage({ type: 'commitSuccess' });
-          await this.refresh();
-          this.graphViewProvider?.refresh();
-          this.changelistTree?.syncChangelists();
-          vscode.commands.executeCommand('jetgit.refreshGraph');
-          vscode.commands.executeCommand('jetgit.refreshChangelists');
-          await this.openPushDialog();
+          const { filePath, side, preserveFocus } = msg.payload;
+          const item = this.fileRepoMap.get(filePath);
+          if (!item) return;
+          const gs = item.gitService;
+          const entry = (await workflow.status(gs)).find(e => e.path === item.relativePath);
+          if (!entry) return;
+          const git = vscode.extensions.getExtension('vscode.git');
+          if (!git) throw new Error('Enable the built-in Git extension for this comparison.');
+          const api = (await git.activate()).getAPI(1);
+          const uri = (p: string) => vscode.Uri.file(path.join(gs.getCwd(), p));
+          const current = uri(entry.path);
+          const index = api.toGitUri(current, '');
+          const cached = side === 'staged';
+          const empty = GitContentProvider.emptyUri();
+          const left = cached
+            ? (entry.x === 'A' ? empty : api.toGitUri(uri(entry.origPath || entry.path), 'HEAD'))
+            : (entry.x === '?' || entry.y === 'A' ? empty : index);
+          const right = cached ? (entry.x === 'D' ? empty : index) : (entry.y === 'D' ? empty : current);
+          const label = cached ? 'HEAD ↔ Staged' : 'Index ↔ Working Tree';
+          await vscode.commands.executeCommand(
+            'vscode.diff',
+            left,
+            right,
+            `${path.basename(entry.path)} (${label})`,
+            { preview: true, preserveFocus },
+          );
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Commit failed: ${err.message}`);
+          vscode.window.showErrorMessage(err.message);
         }
+        break;
+      }
+      case 'workflowWarning': {
+        vscode.window.showWarningMessage(msg.payload);
         break;
       }
       case 'openPushDialog': {

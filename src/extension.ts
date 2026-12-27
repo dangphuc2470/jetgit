@@ -112,12 +112,23 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  // Git Log — focus/reveal the bottom panel
+  // VS Code groups branch and sync at priority 10,000 on the left.
+  const gitLogItem = vscode.window.createStatusBarItem('jetgit.openLog', vscode.StatusBarAlignment.Left, 9999);
+  gitLogItem.name = 'JetGit: Git Log';
+  gitLogItem.text = '$(git-branch)';
+  gitLogItem.tooltip = 'Toggle Git Log';
+  gitLogItem.accessibilityInformation = { label: 'Toggle Git Log', role: 'button' };
+  gitLogItem.command = 'jetgit.openLog';
   context.subscriptions.push(
     vscode.commands.registerCommand('jetgit.openLog', () => {
-      vscode.commands.executeCommand('jetgit.logView.focus');
+      if (graphViewProvider.isVisible) {
+        return vscode.commands.executeCommand('workbench.action.closePanel');
+      }
+      return vscode.commands.executeCommand('jetgit.logView.focus');
     }),
+    gitLogItem,
   );
+  gitLogItem.show();
 
   // Show specific commit in git log (triggered by blame click)
   context.subscriptions.push(

@@ -278,7 +278,8 @@
         {
           "id": "jetgit.changelists",
           "name": "Changelists",
-          "when": "scmProviderCount > 0"
+          "visibility": "collapsed",
+          "when": "workspaceFolderCount > 0"
         }
       ]
     },

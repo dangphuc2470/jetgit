@@ -330,6 +330,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const onGitChange = debounce(() => {
     log.appendLine('Git change detected — refreshing views...');
     branchTree.refresh();
+    changelistTree.syncChangelists();
     graphViewProvider.refresh();
     commitViewProvider.refresh();
     mergeProvider.refresh();

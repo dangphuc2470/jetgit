@@ -182,3 +182,76 @@ test('3-way merge: a 20 000 line file with separate edits merges without conflic
     assert.equal(hunks.filter((h: any) => h.type === 'conflict').length, 2);
   });
 });
+
+/** master and feature both change f.txt; the feature branch is checked out. */
+function conflicting(): Repo {
+  const r = new Repo();
+  r.commit('base', { 'f.txt': 'a\n' });
+  r.git('checkout', '-q', '-b', 'feature');
+  r.commit('Feature port', { 'f.txt': 'feature\n' });
+  r.git('checkout', '-q', 'master');
+  r.commit('Main port', { 'f.txt': 'master\n' });
+  r.git('checkout', '-q', 'feature');
+  return r;
+}
+
+test('rebase: stopping at a conflict opens the dialog; only a second rebase is refused', async () => {
+  const r = conflicting();
+  const rebase = () => ext.conflictResolution.handleRebaseWithConflictResolution(r.service, 'master', () => {});
+  ui.shown.length = ui.commands.length = 0;
+  await rebase();
+  assert.deepEqual(errors(), []);
+  assert.ok(ui.commands.some(c => c.id === 'jetgit.resolveConflicts'));
+
+  await rebase();
+  assert.match(errors().join(), /Cannot rebase: A Rebase operation is currently in progress/);
+});
+
+test('commit message: the suggestion of a rebase has no comments and goes away with it', async () => {
+  const r = conflicting();
+  r.try('rebase', 'master');
+  assert.match(r.read('.git/MERGE_MSG'), /# Conflicts:/);
+  const p = await openCommitPanel(r);
+  const suggested = p.status().defaultCommitMessage;
+  assert.equal(suggested, 'Feature port');
+
+  const { followSuggestion } = (await import('./helpers/jetgit.mts')).web;
+  assert.equal(followSuggestion('', '', suggested), suggested);
+  r.write('f.txt', 'both\n').git('add', 'f.txt');
+  r.git('-c', 'core.editor=true', 'rebase', '--continue');
+  const after = (await p.refresh()).defaultCommitMessage;
+  assert.equal(followSuggestion(suggested, suggested, after), '');
+  assert.equal(followSuggestion('my own words', suggested, after), 'my own words');
+});
+
+test('commit message: a line of the user that starts with # is kept', async () => {
+  const r = new Repo();
+  r.commit('base', { 'f.txt': 'a\n' });
+  r.write('.git/MERGE_MSG', 'Title\n\n#42 is fixed\n\n# Conflicts:\n#\ta.txt\n#\tb.txt\n');
+  assert.equal(await r.service.getMergeMessage(), 'Title\n\n#42 is fixed');
+});
+
+test('changelist: the default list commits files changed while its view was hidden', async () => {
+  const r = new Repo();
+  r.commit('base', { 'a.txt': 'a\n' });
+  r.write('a.txt', 'b\n');
+  const tree = new ext.ChangelistTreeProvider(r.service, r.dir);
+  ui.input = 'from the list';
+  await tree.commitChangelist();
+  ui.input = undefined;
+  assert.deepEqual(r.filesIn(), ['a.txt']);
+  assert.deepEqual(r.porcelain(), []); // no .vscode/changelists.json while there is only the default list
+});
+
+test('commands: everything the extension runs is registered, and its views can appear', () => {
+  const root = path.join(import.meta.dirname, '..');
+  const source = fs.readdirSync(path.join(root, 'src'), { recursive: true, encoding: 'utf8' })
+    .filter(f => f.endsWith('.ts')).map(f => fs.readFileSync(path.join(root, 'src', f), 'utf8')).join('\n');
+  const ids = (re: RegExp) => new Set([...source.matchAll(re)].map(m => m[1]));
+  const registered = ids(/registerCommand\(\s*'(jetgit\.[\w.]+)'/g);
+  const run = [...ids(/executeCommand\(\s*'(jetgit\.[\w.]+)'/g)].filter(id => !id.endsWith('.focus'));
+  assert.deepEqual(run.filter(id => !registered.has(id)), []);
+
+  const views = Object.values(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).contributes.views).flat() as any[];
+  for (const v of views) assert.ok(!v.when || v.when === 'workspaceFolderCount > 0', `${v.id}: ${v.when}`);
+});

@@ -141,6 +141,7 @@ export const web = bundle('web', `
 export * as review from './webview/review/diffParser';
 export { state as reviewState } from './webview/review/state';
 export * as inline from './webview/commit/diffParser';
+export { followSuggestion } from './webview/commit/state';
 export * as merge from './src/shared/mergeResolveUtil';
 `);
 

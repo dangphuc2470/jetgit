@@ -34,3 +34,11 @@ export const state: CommitState = {
   changelists: [],
   activeChangelist: 'Changes',
 };
+
+/**
+ * The commit message to show when git suggests one, as during a merge or a rebase. What the user
+ * typed always stays; an untouched suggestion follows git, and goes away when the operation ends.
+ */
+export function followSuggestion(message: string, shown: string, suggested: string): string {
+  return !message || message === shown ? suggested : message;
+}

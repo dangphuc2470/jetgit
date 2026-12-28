@@ -5,7 +5,7 @@
   import { getVsCodeApi } from '$shared/vscodeApi';
   import { applyPanelFontSize } from '$shared/fontScale';
   import type { CommitFile, DiffData, SkippedFile } from './types';
-  import { state as commitState } from './state';
+  import { state as commitState, followSuggestion } from './state';
   import { renderDiffViewer } from './diffViewer';
   import { showFileContextMenu, showChangelistContextMenu, showSkippedFileContextMenu, closeContextMenu } from './contextMenu';
   import ChangesTree from './ChangesTree.svelte';
@@ -21,6 +21,7 @@
   let showDiff = $state(false);
   let diffData = $state<DiffData | null>(null);
   let commitMessage = $state('');
+  let suggestedMessage = ''; // what git last proposed, to tell it from what the user typed
   let isAmend = $state(false);
   let recentMessages = $state<string[]>([]);
   let stashes = $state<any[]>([]);
@@ -523,9 +524,8 @@
         });
         checkedFiles = newChecked;
 
-        if (!commitMessage && data.defaultCommitMessage) {
-          commitMessage = data.defaultCommitMessage;
-        }
+        commitMessage = followSuggestion(commitMessage, suggestedMessage, data.defaultCommitMessage || '');
+        suggestedMessage = data.defaultCommitMessage || '';
 
         if (!selectedFile && files.length > 0) {
           selectedFile = files[0].path;

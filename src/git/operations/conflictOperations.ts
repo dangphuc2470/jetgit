@@ -148,7 +148,8 @@ export async function getMergeMessage(cwd: string): Promise<string> {
   try {
     const mergeMsgPath = path.join(gitDirOf(cwd), 'MERGE_MSG');
     if (fs.existsSync(mergeMsgPath)) {
-      return fs.readFileSync(mergeMsgPath, 'utf8').trim();
+      // Git lists the conflicted files as comments, which `commit -m` would keep in the message
+      return fs.readFileSync(mergeMsgPath, 'utf8').replace(/^(\S+) Conflicts:\n(?:\1\t.*(?:\n|$))+/m, '').trim();
     }
   } catch {}
   return '';

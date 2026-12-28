@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { GitService } from '../../git/gitService';
+import { operationInProgress } from '../../git/gitProcess';
 import { taskManager } from '../../services/taskManager';
 
 import {
@@ -61,6 +62,7 @@ export async function withSmartStashOnConflict(
   runAction: () => Promise<void>,
   onSuccess: () => void
 ): Promise<void> {
+  const wasInProgress = operationInProgress(gitService.getCwd()) !== null;
   try {
     await runAction();
     onSuccess();
@@ -69,7 +71,8 @@ export async function withSmartStashOnConflict(
     const conflictInfo = await gitService.getConflictInfo().catch(() => null);
     const hasActiveConflicts = Boolean(conflictInfo && conflictInfo.hasConflicts && conflictInfo.conflicts.length > 0);
 
-    const inProgress = detectInProgressOperation(rawError);
+    // Git gives the same hints when this action itself stops at a conflict
+    const inProgress = wasInProgress ? detectInProgressOperation(rawError) : null;
     if (inProgress) {
       const choice = await vscode.window.showErrorMessage(
         `Cannot ${actionLabel.toLowerCase()}: A ${inProgress.title} operation is currently in progress.`,

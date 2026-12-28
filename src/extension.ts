@@ -312,6 +312,10 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('jetgit.refreshCommit', () => commitViewProvider.refresh()),
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('jetgit.refreshChangelists', () => {
       changelistTree.refresh();
     }),

@@ -4,6 +4,7 @@ import { CommitFile, SkippedFile } from './types';
 
 let activeContextMenu: HTMLElement | null = null;
 let lastContextMenuOpenedAt = 0;
+let menuAnchor = { x: 0, y: 0 };
 
 export function closeContextMenu(): void {
   if (activeContextMenu) {
@@ -159,6 +160,7 @@ export function showFileContextMenu(e: MouseEvent, file: CommitFile, vscode: any
 }
 
 function positionAsContextMenu(menu: HTMLElement, clientX: number, clientY: number): void {
+  menuAnchor = { x: clientX, y: clientY };
   const margin = 8;
   const maxAvailHeight = Math.max(80, window.innerHeight - margin * 2);
   menu.style.maxHeight = `${maxAvailHeight}px`;
@@ -192,6 +194,9 @@ function positionAsContextMenu(menu: HTMLElement, clientX: number, clientY: numb
 
 export function registerGlobalContextMenuListeners(vscode: any, onRender?: () => void): void {
   window.addEventListener('click', closeContextMenu);
+  window.addEventListener('resize', () => {
+    if (activeContextMenu) positionAsContextMenu(activeContextMenu, menuAnchor.x, menuAnchor.y);
+  });
   window.addEventListener('blur', () => {
     if (Date.now() - lastContextMenuOpenedAt > 200) {
       closeContextMenu();

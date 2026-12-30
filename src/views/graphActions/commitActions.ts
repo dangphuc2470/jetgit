@@ -159,7 +159,16 @@ export async function handleCommitAction(
     }
 
     case 'undoCommit': {
+      const { hash } = payload || {};
       try {
+        // Undo always moves HEAD, so the chosen commit must be HEAD
+        if (hash && hash !== await headOf(gitService)) {
+          vscode.window.showWarningMessage(
+            `Commit ${hash.slice(0, 8)} is not the last commit of the current branch, so it was not undone.`
+          );
+          host.loadInitialData();
+          return true;
+        }
         await gitService.reset('HEAD~1', 'soft');
         taskManager.notifyInfo('Undid last commit (changes kept staged)');
         host.loadInitialData();

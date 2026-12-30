@@ -9,6 +9,8 @@ export interface Commit {
   body: string;
   refs: string[];
   isCurrentBranch?: boolean;
+  /** The commit that is checked out. It is not always the first one in the log. */
+  isHead?: boolean;
 }
 
 export interface FileChange {

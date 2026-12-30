@@ -3,6 +3,7 @@
 
   interface Props {
     nodes: any[];
+    headHash?: string;
     startIndex: number;
     visibleCount: number;
     rowHeight: number;
@@ -12,6 +13,7 @@
 
   let {
     nodes = [],
+    headHash = '',
     startIndex = 0,
     visibleCount = 0,
     rowHeight = 28,
@@ -68,7 +70,7 @@
         y: cy(i),
         color: branchColor(node.color),
         hash: node.hash,
-        isHead: (i === 0)
+        isHead: node.hash === headHash
       });
     }
     return result;

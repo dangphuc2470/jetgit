@@ -71,6 +71,36 @@ test('drop commit: removes HEAD of this branch even when another branch is newer
   assert.equal(r.read('local.txt'), 'my edit\n');
 });
 
+test('undo commit: only undoes HEAD of this branch, even when another branch is newer', async () => {
+  const r = new Repo();
+  const base = r.commit('base', { 'a.txt': 'a\n' });
+  r.git('branch', 'other');
+  const tip = r.commit('mine', { 'b.txt': 'b\n' });
+  r.git('checkout', '-q', 'other');
+  const newer = r.commit('newer elsewhere', { 'c.txt': 'c\n' });
+  r.git('checkout', '-q', 'master');
+
+  const heads = async (options: any = {}) =>
+    (await r.service.getLog(options)).filter((c: any) => c.isHead).map((c: any) => c.hash);
+  assert.deepEqual(await heads(), [tip]);
+  assert.deepEqual(await heads({ query: 'newer' }), [], 'a filter that hides HEAD');
+  assert.deepEqual(await heads({ query: newer.slice(0, 8) }), [], 'a search by hash');
+
+  ui.shown.length = 0;
+  await ext.handleCommitAction('undoCommit', { hash: newer }, host(r));
+  assert.equal(r.head(), tip);
+  assert.equal(r.git('status', '--porcelain'), '');
+  assert.ok(ui.shown.some(m => m.level === 'warn' && m.text.includes(newer.slice(0, 8))));
+
+  await ext.handleCommitAction('undoCommit', { hash: tip }, host(r));
+  assert.equal(r.head(), base);
+  assert.match(r.git('status', '--porcelain'), /^A  b\.txt/);
+
+  r.git('reset', '-q', '--hard');
+  r.git('checkout', '-q', '--detach', 'other');
+  assert.deepEqual(await heads(), [newer], 'detached HEAD');
+});
+
 test('drop commit: a commit of another branch does not open a rebase of this one', async () => {
   const r = new Repo();
   r.commit('base', { 'a.txt': 'a\n' });

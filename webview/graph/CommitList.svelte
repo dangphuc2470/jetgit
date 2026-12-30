@@ -415,6 +415,7 @@
   let startIndex = $derived(Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN));
   let endIndex = $derived(Math.min(commits.length, Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + OVERSCAN));
   let visibleCommits = $derived(commits.slice(startIndex, endIndex));
+  let headHash = $derived(commits.find((c: any) => c.isHead)?.hash || '');
   let graphNodes = $derived(commits.map((c) => c.graph));
 
   function formatDate(iso: string) {
@@ -619,7 +620,7 @@
     closeCommitContextMenu();
 
     const commitList = commits || [];
-    const isHead = commitList.length > 0 && commitList[0].hash === commit.hash;
+    const isHead = !!commit.isHead;
     const menu = document.createElement('div');
     menu.className = 'commit-context-menu';
     menu.setAttribute('data-vscode-context', JSON.stringify({ preventDefaultContextMenuItems: true }));
@@ -1299,6 +1300,7 @@
       <div class="graph-column" style="left: {graphLeft}px; width: {effectiveGraphWidth}px; overflow: hidden;">
         <CommitGraph
           nodes={graphNodes}
+          {headHash}
           {graphWidth}
           {startIndex}
           visibleCount={endIndex - startIndex}

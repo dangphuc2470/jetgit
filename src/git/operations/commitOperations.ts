@@ -22,6 +22,11 @@ export function parseRefs(raw: string): string[] {
   });
 }
 
+/** Tells from the ref names of a commit, as git prints them, whether it is checked out. */
+function pointsToHead(raw: string): boolean {
+  return raw.split(', ').some(r => /^HEAD( -> |$)/.test(r.trim()));
+}
+
 /** Checks that a ref exists, fetching a remote branch that is known but not fetched yet. */
 async function ensureRef(ctx: CommitExecContext, ref: string): Promise<boolean> {
   const exists = () => ctx.exec(['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
@@ -129,6 +134,7 @@ export async function getLog(
       subject: parts[6],
       body: parts[7],
       refs: parts[8] ? parseRefs(parts[8]) : [],
+      isHead: pointsToHead(parts[8]),
     };
     ctx.commitCache.set(commit.hash, commit);
     commits.push(commit);
@@ -151,6 +157,7 @@ export async function getLog(
             subject: parts[6],
             body: parts[7],
             refs: parts[8] ? parseRefs(parts[8]) : [],
+            isHead: pointsToHead(parts[8]),
           };
           ctx.commitCache.set(hashCommit.hash, hashCommit);
           if (!commits.some(c => c.hash === hashCommit.hash)) {

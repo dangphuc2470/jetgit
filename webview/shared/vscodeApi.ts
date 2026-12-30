@@ -1070,7 +1070,9 @@ if (typeof window !== 'undefined') {
     btnSubmit.onclick = submit;
 
     const onKeyDown = (e) => {
-      e.stopPropagation(); // the page below has its own shortcuts, such as Escape to close it
+      // The page below closes on Escape and pushes on Cmd+Enter. Other keys must get through: VS Code
+      // listens on the window to select all, copy and paste.
+      if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       if (e.key === "Escape") {
         e.preventDefault();
         cancel();

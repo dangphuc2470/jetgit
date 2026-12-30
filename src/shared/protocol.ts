@@ -426,8 +426,9 @@ export type MergeToExtensionMessage =
   | { type: 'showCommit'; payload: string }
   /** Opens the file at `line` of the result. `around` has the lines near it, to find the place in the file. */
   | { type: 'jumpToSource'; payload: { filePath: string; line: number; around: { first: number; lines: string[] } } }
-  | { type: 'applyMerge'; payload: { filePath: string; content: string } }
-  | { type: 'cancelMerge' };
+  // The extension asks before it loses anything: VS Code blocks `confirm` in a webview
+  | { type: 'applyMerge'; payload: { filePath: string; content: string; remainingConflicts: number } }
+  | { type: 'cancelMerge'; payload: { hasChanges: boolean } };
 
 
 // ============================================================================

@@ -203,7 +203,15 @@ export class MergeEditorPanel {
         break;
       }
       case 'applyMerge': {
-        const { filePath, content } = msg.payload;
+        const { filePath, content, remainingConflicts } = msg.payload;
+        if (remainingConflicts > 0) {
+          const answer = await vscode.window.showWarningMessage(
+            `${remainingConflicts} conflict${remainingConflicts > 1 ? 's are' : ' is'} not resolved yet. Apply the result anyway?`,
+            { modal: true },
+            'Apply Anyway',
+          );
+          if (answer !== 'Apply Anyway') break;
+        }
         try {
           const fullPath = path.join(this.gitService.getCwd(), filePath);
           const { encoding, eol } = this.fileFormat;
@@ -249,6 +257,14 @@ export class MergeEditorPanel {
         break;
       }
       case 'cancelMerge': {
+        if (msg.payload.hasChanges) {
+          const answer = await vscode.window.showWarningMessage(
+            `Discard your changes to '${path.basename(this.currentFilePath)}'?`,
+            { modal: true, detail: 'The file keeps its conflicts, so you can merge it again later.' },
+            'Discard',
+          );
+          if (answer !== 'Discard') break;
+        }
         this.panel.dispose();
         break;
       }

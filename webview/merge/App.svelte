@@ -716,29 +716,20 @@
   }
 
   function handleApply() {
-    if (remainingConflicts > 0) {
-      const confirmed = window.confirm(
-        `There are ${remainingConflicts} unresolved conflict${remainingConflicts > 1 ? "s" : ""} remaining.\nDo you want to apply the merged content anyway?`
-      );
-      if (!confirmed) return;
-    }
     const content = getMergedContent();
     postMessage({
       type: "applyMerge",
       payload: {
         filePath,
         content,
+        remainingConflicts,
       },
     });
   }
 
   function handleCancel() {
     finishComposition();
-    if (undoSteps.length > 0) {
-      const confirmed = window.confirm("Discard all merge resolutions and close?");
-      if (!confirmed) return;
-    }
-    postMessage({ type: "cancelMerge" });
+    postMessage({ type: "cancelMerge", payload: { hasChanges: undoSteps.length > 0 } });
   }
 
   // The result is one editable text. Only an input method changes the page itself; every other input is

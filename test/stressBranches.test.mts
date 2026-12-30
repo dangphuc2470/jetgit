@@ -157,7 +157,7 @@ test('conflict: resolving in the merge editor keeps CRLF line endings', async ()
   await wv.send({ type: 'ready' });
   // What the webview sends back: one text line per editor row, joined with \n (getMergedContent)
   const rows = wv.last('loadMergeData').hunks.flatMap((h: any) => h.commonLines ?? h.theirsLines);
-  await wv.send({ type: 'applyMerge', payload: { filePath: 'f.txt', content: rows.join('\n') } });
+  await wv.send({ type: 'applyMerge', payload: { filePath: 'f.txt', content: rows.join('\n'), remainingConflicts: 0 } });
   ext.MergeEditorPanel.currentPanel = undefined;
   assert.equal(r.read('f.txt'), lines(9, { 2: 'FEATURE' }, '\r\n'));
 });
@@ -213,6 +213,43 @@ test('conflict: the blame of a side is read once for each time the file is opene
   await wv.send({ type: 'showBlame', payload });
   assert.equal(runs, 2, 'the file may have other sides when it is opened again');
   service.exec = exec;
+  ext.MergeEditorPanel.currentPanel = undefined;
+});
+
+test('conflict: the merge editor asks before it closes with changes or applies with conflicts', async () => {
+  const r = twoSides();
+  r.try('merge', 'feature');
+  const wv = fakeWebview();
+  let closed = 0;
+  wv.view.dispose = () => { closed++; };
+  ui.newPanel = () => wv.view;
+  ext.MergeEditorPanel.currentPanel = undefined;
+  await ext.MergeEditorPanel.createOrShow({ path: '/ext' }, r.service, 'f.txt');
+  await wv.send({ type: 'ready' });
+  const before = r.read('f.txt');
+  const answer = ui.answer;
+  const cancel = (hasChanges: boolean) => wv.send({ type: 'cancelMerge', payload: { hasChanges } });
+  const apply = () => wv.send({ type: 'applyMerge', payload: { filePath: 'f.txt', content: 'merged\n', remainingConflicts: 1 } });
+
+  ui.shown.length = 0;
+  ui.answer = () => undefined;
+  await cancel(true);
+  await apply();
+  assert.equal(closed, 0);
+  assert.equal(r.read('f.txt'), before);
+  assert.deepEqual(ui.shown.map(s => s.level), ['warn', 'warn']);
+
+  await cancel(false);
+  assert.equal(closed, 1, 'nothing to lose, nothing to ask');
+  assert.equal(ui.shown.length, 2);
+  ui.answer = (_text, buttons) => buttons[0];
+  await cancel(true);
+  assert.equal(closed, 2);
+  assert.equal(r.read('f.txt'), before);
+  await apply();
+  assert.equal(closed, 3);
+  assert.equal(r.read('f.txt'), 'merged\n');
+  ui.answer = answer;
   ext.MergeEditorPanel.currentPanel = undefined;
 });
 

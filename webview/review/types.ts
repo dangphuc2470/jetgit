@@ -13,16 +13,6 @@ export interface DiffBlock {
   addedLines?: string[];
   staged: boolean;
   patchContent: string;
-  visualStart?: number;
-  visualEnd?: number;
-}
-
-export interface ScrollSegment {
-  leftY: number;
-  rightY: number;
-  hLeft: number;
-  hRight: number;
-  isDiff: boolean;
 }
 
 export interface FocusTarget {
@@ -47,9 +37,7 @@ export interface ReviewState {
   currentLines: string[];
   filesList: string[];
   currentFileIndex: number;
-  highlightWords: boolean;
   blocks: DiffBlock[];
-  segments: ScrollSegment[];
   currentDiffIndex: number;
   readOnly: boolean;
   focusTarget: FocusTarget | null;

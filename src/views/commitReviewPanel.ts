@@ -44,6 +44,7 @@ export class CommitReviewPanel {
     stagedDiff: string;
     baseContent: string;
     currentContent: string;
+    baseHash?: string;
     imageDiff?: ImageDiffData;
     readOnly: boolean;
   };
@@ -236,6 +237,9 @@ export class CommitReviewPanel {
       let currentContent = '';
       let stagedDiff = '';
       let imageDiff: ImageDiffData | undefined;
+      const baseHashTask = this.revisions?.baseRef
+        ? undefined
+        : this.gitService.exec(['rev-parse', '--short=8', '--verify', '-q', 'HEAD']).then(out => out.trim(), () => '');
       const imageInfo = this.getImageInfo(filePath);
 
       if (imageInfo?.kind === 'binary') {
@@ -327,12 +331,14 @@ export class CommitReviewPanel {
         };
       }
 
+      const baseHash = await baseHashTask;
       const isSameFile = this.lastLoadedState && this.lastLoadedState.filePath === filePath;
       const isUnchanged = isSameFile &&
         this.lastLoadedState!.diff === diff &&
         this.lastLoadedState!.stagedDiff === stagedDiff &&
         this.lastLoadedState!.baseContent === baseContent &&
         this.lastLoadedState!.currentContent === currentContent &&
+        this.lastLoadedState!.baseHash === baseHash &&
         this.lastLoadedState!.imageDiff?.baseDataUri === imageDiff?.baseDataUri &&
         this.lastLoadedState!.imageDiff?.currentDataUri === imageDiff?.currentDataUri &&
         this.lastLoadedState!.readOnly === this.isReadOnly &&
@@ -348,6 +354,7 @@ export class CommitReviewPanel {
         stagedDiff,
         baseContent,
         currentContent,
+        baseHash,
         imageDiff,
         readOnly: this.isReadOnly,
       };
@@ -364,6 +371,7 @@ export class CommitReviewPanel {
           baseContent,
           currentContent,
           imageDiff,
+          baseHash,
           baseTitle: this.revisions?.baseTitle,
           targetTitle: this.revisions?.targetTitle,
           filesList: this.filesList,

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Repo, ext, ui, fakeWebview, openCommitPanel, rng } from './helpers/jetgit.mts';
+import { Repo, ext, ui, web, fakeWebview, openCommitPanel, openReview, stageBlocks, rng } from './helpers/jetgit.mts';
 
 const lines = (n: number, edit: Record<number, string> = {}, eol = '\n') =>
   Array.from({ length: n }, (_, i) => edit[i + 1] ?? `line ${i + 1}`).join(eol) + eol;
@@ -586,4 +586,113 @@ test('blame column: follows edits without git', () => {
       });
     }
   }
+});
+
+test('diff viewer: ignored whitespace is hidden but never lost when staging', async () => {
+  const repo = new Repo();
+  const base = Array.from({ length: 40 }, (_, i) => `line ${i + 1};`);
+  repo.write('a.ts', base.join('\n') + '\n');
+  repo.git('add', '-A');
+  repo.commit('base');
+  const now = [...base];
+  now[4] = '  line 5;';                              // only indentation
+  now[14] = '  line 15;'; now[15] = '  line 16 new;'; // indentation next to a real change
+  now.splice(30, 0, '', 'added;');
+  repo.write('a.ts', now.join('\n') + '\n');
+
+  const { s } = await openReview(repo, 'a.ts');
+  const V = web.diffView;
+  const show = (ignore: string) => V.visibleBlocks(s.blocks, s.baseLines, s.currentLines, ignore);
+  assert.equal(show('none').length, 3);
+  for (const ignore of ['trim', 'whitespace']) {
+    const shown = show(ignore);
+    assert.deepEqual(shown.map((b: any) => b.id), [1, 2]);
+    assert.deepEqual([shown[0].leftStart, shown[0].leftEnd, shown[0].rightStart, shown[0].rightEnd], [16, 16, 16, 16]);
+    assert.deepEqual([shown[1].rightStart, shown[1].rightEnd, shown[1].type], [31, 32, 'add']);
+  }
+  const noEmpty = show('whitespaceAndEmpty');
+  assert.deepEqual([noEmpty[1].rightStart, noEmpty[1].rightEnd], [32, 32]);
+  assert.equal(V.statusText(show('trim'), 3, { ...V.DEFAULT_OPTIONS, ignore: 'trim' }, false), '2 differences, 0 included');
+
+  // Ticking a block that is drawn smaller still stages the whole block, and the hidden one stays out
+  await stageBlocks(repo, 'a.ts', i => i === 1);
+  const staged = [...base];
+  staged[14] = now[14]; staged[15] = now[15];
+  assert.equal(repo.git('show', ':a.ts'), staged.join('\n') + '\n');
+});
+
+test('diff viewer: folds, rows and the unified view agree for random files', () => {
+  const V = web.diffView;
+  const { LineMap } = web.scrollSync;
+  const { int } = rng(23);
+  for (let round = 0; round < 400; round++) {
+    const base: string[] = [], current: string[] = [], blocks: any[] = [];
+    const line = () => ' '.repeat(int(5)) + ['a', 'b', 'c', '', 'x y', 'x  y'][int(6)];
+    const parts = int(8);
+    for (let p = 0; p <= parts; p++) {
+      for (let n = 1 + int(25); n > 0; n--) { const l = `same ${base.length}`; base.push(l); current.push(l); }
+      if (p === parts) break;
+      const del = int(5), add = del ? int(5) : 1 + int(4);
+      const leftStart = base.length + 1, rightStart = current.length + 1;
+      for (let i = 0; i < del; i++) base.push(line());
+      for (let i = 0; i < add; i++) current.push(line());
+      blocks.push({
+        id: p, type: !del ? 'add' : !add ? 'del' : 'mod', staged: false,
+        leftStart, leftEnd: leftStart + Math.max(del, 1) - 1, isLeftEmpty: !del,
+        rightStart, rightEnd: rightStart + Math.max(add, 1) - 1, isRightEmpty: !add,
+      });
+    }
+    for (const ignore of ['none', 'trim', 'whitespace', 'whitespaceAndEmpty']) {
+      const shown = V.visibleBlocks(blocks, base, current, ignore);
+      const folds = V.computeFolds(blocks, shown, base.length, current.length, 1 + int(5), []);
+      const { left: dl, right: dr } = V.lineChanges(shown);
+      const hidden = { left: new Set<number>(), right: new Set<number>() };
+      for (const f of folds) {
+        for (let n = f.left[0]; n <= f.left[1]; n++) { hidden.left.add(n); assert.ok(!dl.has(n)); }
+        for (let n = f.right[0]; n <= f.right[1]; n++) { hidden.right.add(n); assert.ok(!dr.has(n)); }
+      }
+      const left = new V.Rows(base.length, folds.map((f: any) => f.left));
+      const right = new V.Rows(current.length, folds.map((f: any) => f.right));
+      assert.equal(left.items.length, base.length - hidden.left.size + folds.length);
+      assert.equal(right.items.length, current.length - hidden.right.size + folds.length);
+
+      // Both sides are level at every fold and at every block
+      const map = new LineMap(V.scrollHunks(blocks, left, right));
+      for (const f of folds.slice(1)) assert.ok(map.toSide(right.row(f.right[0])) >= 0);
+      for (const b of blocks) {
+        if (hidden.right.has(b.rightStart) || b === blocks.at(-1)) continue;
+        if (!b.isRightEmpty) assert.ok(Math.abs(map.toSide(right.row(b.rightStart)) - left.row(b.leftStart)) < 1e-6);
+      }
+
+      const unified = V.unifiedRows(blocks, shown, base.length, current.length, folds);
+      const rights = unified.filter((u: any) => u.right).map((u: any) => u.right);
+      assert.deepEqual(rights, current.map((_, i) => i + 1).filter(n => !hidden.right.has(n)));
+      assert.deepEqual(unified.filter((u: any) => u.kind === 'del').map((u: any) => u.left), [...dl.keys()]);
+      assert.equal(unified.filter((u: any) => 'fold' in u).length, folds.length);
+      assert.equal(unified.filter((u: any) => u.isFirst).length, shown.length);
+    }
+  }
+});
+
+test('diff viewer: marks and visible spaces never change the text', () => {
+  const V = web.diffView;
+  const textOf = (html: string) => html.replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const marked = (html: string) => [...html.matchAll(/<span class="m">(.*?)<\/span>/g)].map(m => textOf(m[1]));
+  const { int, } = rng(5);
+  const pieces = ['children', ': ', '<', 'Widget', '>', '[', '"a & b"', '  ', '\t', 'đẹp', '😀', '// x', '&amp;', '=='];
+  const random = () => Array.from({ length: int(9) }, () => pieces[int(pieces.length)]).join('');
+  for (let i = 0; i < 2000; i++) {
+    const [a, b] = [random(), random()];
+    for (const by of ['words', 'chars']) for (const ignore of ['none', 'trim', 'whitespace']) {
+      const m = V.inlineMarks(a, b, by, ignore);
+      for (const [text, marks] of [[a, m.left], [b, m.right]]) {
+        assert.equal(textOf(V.decorate(web.highlightCode(text), marks, 'm', i % 2 === 0)), text);
+      }
+      if (ignore === 'none' && a === b) assert.deepEqual(m, { left: [], right: [] });
+    }
+  }
+  const m = V.inlineMarks('children: [', 'children: <Widget>[', 'words', 'none');
+  assert.deepEqual(marked(V.decorate('children: &lt;Widget&gt;[', m.right, 'm', false)), ['<Widget>']);
+  assert.deepEqual(m.left, []);
 });

@@ -30,8 +30,9 @@ export interface FileDiffPayload {
   imageDiff?: ImageDiffData;
   filesList: string[];
   currentFileIndex: number;
-  highlightWords?: boolean;
   readOnly: boolean;
+  /** Short hash of the commit that the working copy is compared with. */
+  baseHash?: string;
   baseTitle?: string;
   targetTitle?: string;
   focusTarget?: { focusLine: number; focusOffset?: number } | null;

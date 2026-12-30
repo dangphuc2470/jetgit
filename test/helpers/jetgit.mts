@@ -149,6 +149,9 @@ export { state as reviewState } from './webview/review/state';
 export * as inline from './webview/commit/diffParser';
 export { followSuggestion } from './webview/commit/state';
 export * as merge from './src/shared/mergeResolveUtil';
+export * as scrollSync from './webview/shared/scrollSync';
+export * as diffView from './webview/review/diffView';
+export { highlightCode } from './webview/shared/syntaxHighlight';
 `);
 
 let counter = 0;

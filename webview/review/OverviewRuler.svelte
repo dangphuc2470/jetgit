@@ -3,21 +3,23 @@
 
   interface Props {
     blocks: DiffBlock[];
-    totalLines: number;
+    /** First row and number of rows of a block. */
+    rowsOf: (block: DiffBlock) => [number, number];
+    totalRows: number;
     onJumpToBlock: (index: number) => void;
   }
 
-  let { blocks, totalLines, onJumpToBlock }: Props = $props();
+  let { blocks, rowsOf, totalRows, onJumpToBlock }: Props = $props();
 
-  let safeTotal = $derived(Math.max(totalLines, 1));
+  let safeTotal = $derived(Math.max(totalRows, 1));
 </script>
 
 <div class="studio-overview-ruler">
   {#each blocks as b, idx (b.id)}
     {@const lineStart = b.isRightEmpty ? b.leftStart : b.rightStart}
-    {@const lineCount = b.isRightEmpty ? (b.leftEnd - b.leftStart + 1) : (b.rightEnd - b.rightStart + 1)}
-    {@const topPct = (lineStart / safeTotal) * 100}
-    {@const heightPct = Math.max((lineCount / safeTotal) * 100, 1.2)}
+    {@const [row, rowCount] = rowsOf(b)}
+    {@const topPct = (row / safeTotal) * 100}
+    {@const heightPct = Math.max((rowCount / safeTotal) * 100, 1.2)}
     <div
       class={`ruler-stripe stripe-${b.type}`}
       style={`top: ${topPct}%; height: ${heightPct}%;`}

@@ -3,6 +3,9 @@
   import type { DiffBlock } from "./types";
 
   interface Props {
+    /** The row in which a line is drawn, counted from 0. */
+    leftRow: (line: number) => number;
+    rightRow: (line: number) => number;
     gutterEl?: HTMLDivElement | null;
     blocks: DiffBlock[];
     sLeft: number;
@@ -15,6 +18,8 @@
   }
 
   let {
+    leftRow,
+    rightRow,
     gutterEl = $bindable(null),
     blocks,
     sLeft,
@@ -44,11 +49,11 @@
     const height = viewH || 800;
 
     for (const b of blocks) {
-      const y1 = (b.leftStart - 1) * LINE_HEIGHT - sLeft;
-      const y2 = b.isLeftEmpty ? y1 : (b.leftEnd * LINE_HEIGHT - sLeft);
+      const y1 = leftRow(b.leftStart) * LINE_HEIGHT - sLeft;
+      const y2 = b.isLeftEmpty ? y1 : ((leftRow(b.leftEnd) + 1) * LINE_HEIGHT - sLeft);
 
-      const y3 = (b.rightStart - 1) * LINE_HEIGHT - sRight;
-      const y4 = b.isRightEmpty ? y3 : (b.rightEnd * LINE_HEIGHT - sRight);
+      const y3 = rightRow(b.rightStart) * LINE_HEIGHT - sRight;
+      const y4 = b.isRightEmpty ? y3 : ((rightRow(b.rightEnd) + 1) * LINE_HEIGHT - sRight);
 
       if (Math.max(y2, y4) < -20 || Math.min(y1, y3) > height + 20) {
         continue;

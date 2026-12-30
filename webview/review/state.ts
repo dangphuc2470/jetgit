@@ -1,4 +1,4 @@
-import { ReviewState, HistoryState } from './types';
+import { DiffBlock, ReviewState, HistoryState } from './types';
 
 export const LINE_HEIGHT = 20;
 export const MAX_HISTORY = 50;
@@ -15,9 +15,7 @@ export const state: ReviewState = {
   currentLines: [],
   filesList: [],
   currentFileIndex: 0,
-  highlightWords: true,
   blocks: [],
-  segments: [],
   currentDiffIndex: 0,
   readOnly: false,
   focusTarget: null,
@@ -36,6 +34,9 @@ export const runtime = {
   scrollerTimeout: null as any,
   scrollAnimId: null as number | null,
   updateRibbonsFn: null as (() => void) | null,
+  /** The blocks as they are shown, and the scroll positions that bring one into view. */
+  getBlocks: (() => state.blocks) as () => DiffBlock[],
+  scrollTargets: null as ((block: DiffBlock) => { left: number; right: number }) | null,
   setActiveBlockId: null as ((id: number | null) => void) | null,
 };
 

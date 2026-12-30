@@ -1,14 +1,27 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
-  import { highlightCode, computeWordDiff } from "../shared/syntaxHighlight";
+  import { onMount, tick } from "svelte";
+  import { highlightCode } from "../shared/syntaxHighlight";
+  import { LineMap, anchorOffset } from "../shared/scrollSync";
   import type { ExtensionToReviewMessage, ImageDiffData } from "../shared/protocol";
   import { getVsCodeApi } from "$shared/vscodeApi";
   import { LINE_HEIGHT, state as reviewState, runtime, undoStack, redoStack } from "./state";
   import type { DiffBlock } from "./types";
   import {
+    DEFAULT_OPTIONS,
+    Rows,
+    computeFolds,
+    decorate,
+    indentOf,
+    inlineMarks,
+    lineChanges,
+    scrollHunks,
+    statusText,
+    unifiedRows,
+    visibleBlocks,
+    type ViewOptions,
+  } from "./diffView";
+  import {
     parseDiffData,
-    mapLeftToRight,
-    mapRightToLeft,
     buildStagedContent,
     markStagedBlocks,
   } from "./diffParser";
@@ -21,6 +34,9 @@
     queueDebouncedSave,
     setCaretPosition,
     getCaretOffset,
+    flushQueuedSave,
+    hasUnsavedText,
+    saveAnswered,
   } from "./editorHistory";
   import {
     jumpToBlock,
@@ -30,6 +46,7 @@
     highlightActiveBlock,
   } from "./navigation";
   import ReviewToolbar from "./ReviewToolbar.svelte";
+  import BlockControls from "./BlockControls.svelte";
   import DiffRibbon from "./DiffRibbon.svelte";
   import OverviewRuler from "./OverviewRuler.svelte";
 
@@ -47,14 +64,39 @@
   let filesList = $state<string[]>([]);
   let currentFileIndex = $state(0);
   let readOnly = $state(false);
+  let baseHash = $state("");
   let baseTitle = $state("");
   let targetTitle = $state("");
-  let highlightWords = $state(true);
+  let options = $state<ViewOptions>(loadOptions());
+  /** Base lines whose fold was opened. */
+  let expanded = $state<number[]>([]);
   let imageDiff = $state<ImageDiffData | null>(null);
   let svgViewMode = $state<'preview' | 'code'>('preview');
   let baseImageDim = $state<{ width: number; height: number } | null>(null);
   let currentImageDim = $state<{ width: number; height: number } | null>(null);
   let showImagePreview = $derived(Boolean(imageDiff && (imageDiff.kind === 'binary' || svgViewMode === 'preview')));
+
+  const OPTIONS_KEY = "jetgit_review_options";
+
+  function loadOptions(): ViewOptions {
+    try {
+      const saved = JSON.parse(localStorage.getItem(OPTIONS_KEY) || "{}");
+      const known = Object.entries(DEFAULT_OPTIONS).map(([key, value]) => [key, typeof saved[key] === typeof value ? saved[key] : value]);
+      return Object.fromEntries(known) as unknown as ViewOptions;
+    } catch {
+      return { ...DEFAULT_OPTIONS };
+    }
+  }
+
+  function changeOptions(change: Partial<ViewOptions>) {
+    // Keep the same line in view when the rows change
+    deactivateCurrentEditable();
+    const top = currentTopLine();
+    options = { ...options, ...change };
+    if (change.collapse !== undefined || change.context !== undefined) expanded = [];
+    localStorage.setItem(OPTIONS_KEY, JSON.stringify(options));
+    tick().then(() => scrollToLine(top));
+  }
 
   function formatBytes(bytes?: number): string {
     if (bytes === undefined || bytes === null) return '';
@@ -71,9 +113,16 @@
 
   let leftPaneEl: HTMLDivElement | null = $state(null);
   let rightPaneEl: HTMLDivElement | null = $state(null);
+  let unifiedPaneEl: HTMLDivElement | null = $state(null);
   let middleGutterEl: HTMLDivElement | null = $state(null);
 
   let activeEditableSpan: HTMLElement | null = null;
+  /**
+   * The line being edited keeps the markup it had at the start. Rendering it again on every key would
+   * throw away the caret and break input methods.
+   */
+  let editing = $state.raw<{ line: number; html: string } | null>(null);
+  let hasHistoryForTyping = false;
   let isMouseDragging = false;
   let mouseDownPos = { x: 0, y: 0 };
   let lastRenderedFilePath = "";
@@ -92,109 +141,82 @@
       : stagedBlocksCount > 0 && stagedBlocksCount < totalBlocksCount
   );
 
-  let leftLineMap = $derived.by(() => {
-    const map: Record<number, DiffBlock> = {};
-    for (const b of blocks) {
-      if (!b.isLeftEmpty) {
-        for (let l = b.leftStart; l <= b.leftEnd; l++) {
-          map[l] = b;
-        }
-      }
+  let isUnified = $derived(options.viewer === "unified");
+  let viewBlocks = $derived(options.highlight === "none" ? [] : visibleBlocks(blocks, baseLines, currentLines, options.ignore));
+  let folds = $derived(
+    options.collapse ? computeFolds(blocks, viewBlocks, baseLines.length, currentLines.length, options.context, expanded) : [],
+  );
+  let leftRows = $derived(new Rows(baseLines.length, folds.map((f) => f.left)));
+  let rightRows = $derived(new Rows(currentLines.length, folds.map((f) => f.right)));
+  let lineMap = $derived(new LineMap(scrollHunks(blocks, leftRows, rightRows)));
+  let changes = $derived(lineChanges(viewBlocks));
+  let unified = $derived(isUnified ? unifiedRows(blocks, viewBlocks, baseLines.length, currentLines.length, folds) : []);
+
+  function renderLine(side: "left" | "right", lineNum: number) {
+    const lines = side === "left" ? baseLines : currentLines;
+    const line = lines[lineNum - 1] ?? "";
+    const change = changes[side].get(lineNum);
+    let marks: [number, number][] = [];
+    if (change?.other !== undefined && (options.highlight === "words" || options.highlight === "chars")) {
+      const other = (side === "left" ? currentLines : baseLines)[change.other - 1] ?? "";
+      const [left, right] = side === "left" ? [line, other] : [other, line];
+      marks = inlineMarks(left, right, options.highlight, options.ignore)[side];
     }
-    return map;
+    const markClass = `diff-mark ${side === "left" ? "diff-word-delete" : "diff-word-insert"}`;
+    return {
+      lineNum,
+      fold: -1,
+      key: String(lineNum),
+      rowClass: change ? `editor-line line-${change.kind}` : "editor-line",
+      html: decorate(highlightCode(line), marks, markClass, options.whitespaces),
+      indent: options.indentGuides ? indentOf(line) : 0,
+    };
+  }
+
+  const foldRow = (fold: number) => ({ lineNum: 0, fold, key: `fold-${folds[fold].left[0]}`, rowClass: "fold-row", html: "", indent: 0 });
+
+  let leftRenderLines = $derived(isUnified ? [] : leftRows.items.map((n) => (n < 0 ? foldRow(-1 - n) : renderLine("left", n))));
+  let rightRenderLines = $derived(isUnified ? [] : rightRows.items.map((n) => (n < 0 ? foldRow(-1 - n) : renderLine("right", n))));
+  let unifiedRenderLines = $derived(
+    unified.map((row) => {
+      if ("fold" in row) return { ...foldRow(row.fold), left: undefined, right: undefined, block: undefined };
+      const line = row.kind === "del" ? renderLine("left", row.left!) : renderLine("right", row.right!);
+      return {
+        ...line,
+        key: row.kind === "del" ? `l${row.left}` : `r${row.right}`,
+        rowClass: row.kind === "same" ? "editor-line" : `editor-line line-${row.kind}`,
+        left: row.left,
+        right: row.right,
+        block: row.isFirst ? viewBlocks.find((b) => b.id === row.blockId) : undefined,
+      };
+    }),
+  );
+
+  let hasNoLines = $derived(baseLines.length === 0 && currentLines.length === 0);
+
+  let leftInsertions = $derived(
+    viewBlocks.filter((b) => b.isLeftEmpty).map((b) => ({ id: b.id, topY: leftRows.row(b.leftStart) * LINE_HEIGHT })),
+  );
+  let rightInsertions = $derived(
+    viewBlocks.filter((b) => b.isRightEmpty).map((b) => ({ id: b.id, topY: rightRows.row(b.rightStart) * LINE_HEIGHT })),
+  );
+
+  /** Spaces per level, for the indent guides. */
+  let indentUnit = $derived.by(() => {
+    if (!options.indentGuides) return 2;
+    const indents = [...baseLines, ...currentLines].map(indentOf).filter((n) => n >= 2);
+    return indents.length > 0 ? Math.min(8, indents.reduce((a, b) => Math.min(a, b))) : 2;
   });
 
-  let rightLineMap = $derived.by(() => {
-    const map: Record<number, DiffBlock> = {};
-    for (const b of blocks) {
-      if (!b.isRightEmpty) {
-        for (let r = b.rightStart; r <= b.rightEnd; r++) {
-          map[r] = b;
-        }
-      }
+  function rowsOfBlock(b: DiffBlock): [number, number] {
+    if (isUnified) {
+      const first = unified.findIndex((row) => "kind" in row && row.blockId === b.id);
+      const last = unified.map((row) => "kind" in row && row.blockId === b.id).lastIndexOf(true);
+      return [Math.max(0, first), last - first + 1];
     }
-    return map;
-  });
-
-  let leftRenderLines = $derived.by(() => {
-    return baseLines.map((line, idx) => {
-      const lineNum = idx + 1;
-      const b = leftLineMap[lineNum];
-      let rowClass = "editor-line";
-      let html = highlightCode(line);
-
-      if (b) {
-        if (b.type === "del") {
-          rowClass += " line-del";
-          html = highlightCode(line);
-        } else if (b.type === "mod") {
-          rowClass += " line-mod";
-          if (highlightWords) {
-            const rOffset = lineNum - b.leftStart;
-            const matchingRightLineNum = b.rightStart + rOffset;
-            const rightText = (matchingRightLineNum <= b.rightEnd && currentLines[matchingRightLineNum - 1] !== undefined)
-              ? currentLines[matchingRightLineNum - 1]
-              : "";
-            const wDiff = computeWordDiff(line, rightText);
-            html = wDiff.leftHtml;
-          } else {
-            html = highlightCode(line);
-          }
-        }
-      }
-
-      return { lineNum, rowClass, html };
-    });
-  });
-
-  let rightRenderLines = $derived.by(() => {
-    return currentLines.map((line, idx) => {
-      const lineNum = idx + 1;
-      const b = rightLineMap[lineNum];
-      let rowClass = "editor-line";
-      let html = highlightCode(line);
-
-      if (b) {
-        if (b.type === "add") {
-          rowClass += " line-add";
-          html = highlightCode(line);
-        } else if (b.type === "mod") {
-          rowClass += " line-mod";
-          if (highlightWords) {
-            const lOffset = lineNum - b.rightStart;
-            const matchingLeftLineNum = b.leftStart + lOffset;
-            const leftText = (matchingLeftLineNum <= b.leftEnd && baseLines[matchingLeftLineNum - 1] !== undefined)
-              ? baseLines[matchingLeftLineNum - 1]
-              : "";
-            const wDiff = computeWordDiff(leftText, line);
-            html = wDiff.rightHtml;
-          } else {
-            html = highlightCode(line);
-          }
-        }
-      }
-
-      return { lineNum, rowClass, html };
-    });
-  });
-
-  let leftInsertions = $derived.by(() => {
-    return blocks
-      .filter((b) => b.isLeftEmpty)
-      .map((b) => ({
-        id: b.id,
-        topY: (b.leftStart - 1) * LINE_HEIGHT,
-      }));
-  });
-
-  let rightInsertions = $derived.by(() => {
-    return blocks
-      .filter((b) => b.isRightEmpty)
-      .map((b) => ({
-        id: b.id,
-        topY: (b.rightStart - 1) * LINE_HEIGHT,
-      }));
-  });
+    if (b.isRightEmpty) return [rightRows.row(b.rightStart), 1];
+    return [rightRows.row(b.rightStart), b.rightEnd - b.rightStart + 1];
+  }
 
   // Sync state singleton with Svelte component
   function syncToSingleton() {
@@ -212,7 +234,6 @@
     reviewState.readOnly = readOnly;
     reviewState.baseTitle = baseTitle;
     reviewState.targetTitle = targetTitle;
-    reviewState.highlightWords = highlightWords;
     reviewState.blocks = blocks;
   }
 
@@ -231,18 +252,38 @@
     readOnly = reviewState.readOnly;
     baseTitle = reviewState.baseTitle || "";
     targetTitle = reviewState.targetTitle || "";
-    highlightWords = reviewState.highlightWords;
     blocks = [...reviewState.blocks];
   }
 
-  function handleRevertBlock(block: DiffBlock) {
-    revertBlock(block, vscode, () => {
-      syncFromSingleton();
-      requestAnimationFrame(() => updateScrollPositions());
+  /** Waits for the answer to the last save. */
+  let afterSave: (() => void) | null = null;
+
+  /** Runs an action on a block. While text is unsaved, the blocks do not match the lines yet. */
+  function withBlock(shown: DiffBlock, action: (block: DiffBlock) => void) {
+    deactivateCurrentEditable();
+    flushQueuedSave(vscode);
+    const run = () => {
+      const block = blocks.find((b) => b.leftStart === shown.leftStart) ?? blocks.find((b) => b.id === shown.id);
+      if (block) action(block);
+    };
+    if (hasUnsavedText()) afterSave = run;
+    else action(blocks.find((b) => b.id === shown.id) ?? shown);
+  }
+
+  function handleRevertBlock(shown: DiffBlock) {
+    withBlock(shown, (block) => {
+      revertBlock(block, vscode, () => {
+        syncFromSingleton();
+        requestAnimationFrame(() => updateScrollPositions());
+      });
     });
   }
 
-  function handleToggleStageBlock(block: DiffBlock, checked: boolean) {
+  function handleToggleStageBlock(shown: DiffBlock, checked: boolean) {
+    withBlock(shown, (block) => stageBlock(block, checked));
+  }
+
+  function stageBlock(block: DiffBlock, checked: boolean) {
     block.staged = checked;
     blocks = [...blocks];
     reviewState.blocks = blocks;
@@ -264,7 +305,13 @@
 
   function handleToggleMasterStage() {
     const nextChecked = !isMasterChecked;
+    deactivateCurrentEditable();
+    flushQueuedSave(vscode);
+    if (hasUnsavedText()) afterSave = () => stageAll(nextChecked);
+    else stageAll(nextChecked);
+  }
 
+  function stageAll(nextChecked: boolean) {
     if (imageDiff?.kind === 'binary') {
       vscode.postMessage({
         type: "updateBlockStage",
@@ -298,29 +345,6 @@
     });
   }
 
-  function handleTickAll() {
-    const anyUnstaged = blocks.some((b) => !b.staged);
-    const targetCheck = anyUnstaged;
-    for (const b of blocks) {
-      b.staged = targetCheck;
-    }
-    blocks = [...blocks];
-    reviewState.blocks = blocks;
-
-    const stagedCount = targetCheck ? blocks.length : 0;
-    const stagedCont = targetCheck ? currentContent : baseContent;
-
-    vscode.postMessage({
-      type: "updateBlockStage",
-      payload: {
-        filePath,
-        stagedContent: stagedCont,
-        stagedCount,
-        totalCount: blocks.length,
-      },
-    });
-  }
-
   // Scroll Synchronization
   const setScroller = (side: "left" | "right") => {
     if (runtime.scrollAnimId) {
@@ -335,14 +359,89 @@
     }, 150);
   };
 
+  /** The scroll position of the other pane that shows the same code at the same height. */
+  function matchingTop(side: "left" | "right", top: number): number {
+    const pane = side === "left" ? leftPaneEl : rightPaneEl;
+    if (!pane) return top;
+    const anchor = anchorOffset(top, pane.clientHeight, pane.scrollHeight);
+    const row = (top + anchor) / LINE_HEIGHT;
+    return Math.max(0, (side === "left" ? lineMap.toCenter(row) : lineMap.toSide(row)) * LINE_HEIGHT - anchor);
+  }
+
   const onWheelPane = (pane: HTMLElement | null, side: "left" | "right", e: WheelEvent) => {
-    if (!pane) return;
+    if (!pane || e.ctrlKey || e.metaKey) return;
     setScroller(side);
-    if (e.shiftKey && e.deltaY !== 0 && e.deltaX === 0) {
-      pane.scrollLeft += e.deltaY;
-      e.preventDefault();
+    const unit = e.deltaMode === 1 ? LINE_HEIGHT : e.deltaMode === 2 ? pane.clientHeight : 1;
+    // We scroll, not the browser: it would move this pane at least one frame before the other
+    e.preventDefault();
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      pane.scrollLeft += (e.deltaX || e.deltaY) * unit;
+      return;
     }
+    pane.scrollTop += e.deltaY * unit;
+    if (options.syncScroll) {
+      const other = side === "left" ? rightPaneEl : leftPaneEl;
+      if (other) other.scrollTop = matchingTop(side, pane.scrollTop);
+    }
+    if (rightPaneEl) runtime.savedScrollTop = rightPaneEl.scrollTop;
+    updateScrollPositions();
   };
+
+  /** The line of the current version at the top of the screen, and how far it is scrolled. */
+  function currentTopLine(): { line: number; offset: number } {
+    const top = (isUnified ? unifiedPaneEl : rightPaneEl)?.scrollTop ?? 0;
+    let row = Math.floor(top / LINE_HEIGHT);
+    const lineAt = (i: number) => {
+      if (!isUnified) return rightRows.items[i] > 0 ? rightRows.items[i] : undefined;
+      const item = unified[i];
+      return item && "kind" in item ? item.right : undefined;
+    };
+    const count = isUnified ? unified.length : rightRows.items.length;
+    while (row < count && lineAt(row) === undefined) row++;
+    return { line: lineAt(row) ?? currentLines.length, offset: top - row * LINE_HEIGHT };
+  }
+
+  function scrollToLine({ line, offset }: { line: number; offset: number }) {
+    const row = isUnified ? unified.findIndex((r) => "kind" in r && (r.right ?? 0) >= line) : rightRows.row(line);
+    const top = Math.max(0, row * LINE_HEIGHT + offset);
+    if (isUnified) {
+      if (unifiedPaneEl) unifiedPaneEl.scrollTop = top;
+    } else if (rightPaneEl && leftPaneEl) {
+      runtime.isSyncing = true;
+      rightPaneEl.scrollTop = top;
+      leftPaneEl.scrollTop = matchingTop("right", rightPaneEl.scrollTop);
+      runtime.savedScrollTop = rightPaneEl.scrollTop;
+      requestAnimationFrame(() => {
+        runtime.isSyncing = false;
+      });
+    }
+    updateScrollPositions();
+  }
+
+  function expandFold(index: number) {
+    deactivateCurrentEditable();
+    const top = currentTopLine();
+    expanded = [...expanded, folds[index].left[0]];
+    tick().then(() => scrollToLine(top));
+  }
+
+  function scrollTargets(b: DiffBlock): { left: number; right: number } {
+    const above = 60;
+    if (isUnified) {
+      const top = Math.max(0, rowsOfBlock(b)[0] * LINE_HEIGHT - above);
+      return { left: top, right: top };
+    }
+    const right = Math.max(0, rightRows.row(b.rightStart) * LINE_HEIGHT - above);
+    const left = options.syncScroll ? matchingTop("right", right) : Math.max(0, leftRows.row(b.leftStart) * LINE_HEIGHT - above);
+    return { left, right };
+  }
+
+  function goToFile(index: number, direction = 1) {
+    if (index < 0 || index >= filesList.length) return;
+    reviewState.pendingJumpDirection = direction;
+    reviewState.pendingFromFileList = true;
+    vscode.postMessage({ type: "navigateFile", payload: index });
+  }
 
   function updateScrollPositions() {
     if (leftPaneEl) sLeft = leftPaneEl.scrollTop;
@@ -353,8 +452,9 @@
   function onLeftScroll() {
     if (runtime.isRendering || runtime.isSyncing || runtime.activeScroller === "right") return;
     if (!leftPaneEl || !rightPaneEl) return;
+    if (!options.syncScroll) return updateScrollPositions();
     runtime.isSyncing = true;
-    rightPaneEl.scrollTop = mapLeftToRight(leftPaneEl.scrollTop);
+    rightPaneEl.scrollTop = matchingTop("left", leftPaneEl.scrollTop);
     runtime.savedScrollTop = rightPaneEl.scrollTop;
     updateScrollPositions();
     requestAnimationFrame(() => {
@@ -366,9 +466,10 @@
     if (runtime.isRendering) return;
     if (!leftPaneEl || !rightPaneEl) return;
     runtime.savedScrollTop = rightPaneEl.scrollTop;
-    if (runtime.isSyncing || runtime.activeScroller === "left") return;
+    if (runtime.isSyncing || (options.syncScroll && runtime.activeScroller === "left")) return;
+    if (!options.syncScroll) return updateScrollPositions();
     runtime.isSyncing = true;
-    leftPaneEl.scrollTop = mapRightToLeft(rightPaneEl.scrollTop);
+    leftPaneEl.scrollTop = matchingTop("right", rightPaneEl.scrollTop);
     updateScrollPositions();
     requestAnimationFrame(() => {
       runtime.isSyncing = false;
@@ -376,28 +477,47 @@
   }
 
   // Inline Editing in Right Pane
+
+  const lineOf = (span: HTMLElement) => parseInt(span.closest(".editor-line")?.getAttribute("data-line") || "1", 10);
+  const textOf = (span: HTMLElement) => (span.textContent || "").replace(/\u00A0/g, " ");
+
+  /** Gives the edited line back to the renderer. */
+  function stopEditing(): void {
+    const span = activeEditableSpan;
+    if (!span) return;
+    activeEditableSpan = null;
+    // The renderer only writes changed markup, so it must find what it wrote last
+    span.innerHTML = editing?.html || "&nbsp;";
+    span.removeAttribute("contenteditable");
+    span.classList.remove("active-editing");
+    editing = null;
+  }
+
   function deactivateCurrentEditable(): void {
     if (!activeEditableSpan || !rightPaneEl) return;
-    const oldSpan = activeEditableSpan;
-    activeEditableSpan = null;
-    const lineRow = oldSpan.closest(".editor-line");
-    const lineNum = parseInt(lineRow?.getAttribute("data-line") || "1", 10);
-    const rawText = oldSpan.textContent || "";
-    const curText = rawText === "\u00A0" && currentLines[lineNum - 1] === ""
-      ? ""
-      : rawText.replace(/\u00A0/g, " ");
-
-    if (currentLines[lineNum - 1] !== curText) {
+    const lineNum = lineOf(activeEditableSpan);
+    const text = textOf(activeEditableSpan);
+    const isEmpty = activeEditableSpan.textContent === "\u00A0" && currentLines[lineNum - 1] === "";
+    stopEditing();
+    if (!isEmpty && currentLines[lineNum - 1] !== text) {
       pushHistoryState(currentLines.join("\n"), rightPaneEl.scrollTop);
-      currentLines[lineNum - 1] = curText;
+      currentLines[lineNum - 1] = text;
       reviewState.currentLines = currentLines;
       triggerSave(vscode);
     }
-    if (curText === "" && oldSpan.innerHTML === "") {
-      oldSpan.innerHTML = "&nbsp;";
-    }
-    oldSpan.removeAttribute("contenteditable");
-    oldSpan.classList.remove("active-editing");
+  }
+
+  async function editLineAt(line: number, offset: number): Promise<void> {
+    await tick();
+    const span = rightPaneEl?.querySelector<HTMLElement>(`.editor-line[data-line="${line}"] .line-content`);
+    if (span) activateLineEditing(span, undefined, undefined, offset);
+  }
+
+  /** Saves a change that moved the caret to another place. */
+  function saveAndEdit(line: number, offset: number): void {
+    stopEditing();
+    triggerSave(vscode, line, offset);
+    void editLineAt(line, offset);
   }
 
   function activateLineEditing(span: HTMLElement, clientX?: number, clientY?: number, explicitOffset?: number): void {
@@ -405,8 +525,10 @@
     if (activeEditableSpan && activeEditableSpan !== span) {
       deactivateCurrentEditable();
     }
-    const lineRow = span.closest(".editor-line");
-    const lineNum = parseInt(lineRow?.getAttribute("data-line") || "1", 10);
+    if (activeEditableSpan === span) return placeCaret(span, clientX, clientY, explicitOffset);
+    const lineNum = lineOf(span);
+    editing = { line: lineNum, html: rightRenderLines.find((l) => l.lineNum === lineNum)?.html ?? "" };
+    hasHistoryForTyping = false;
     if (currentLines[lineNum - 1] === "" && span.textContent === "\u00A0") {
       span.textContent = "";
     }
@@ -415,7 +537,10 @@
     span.setAttribute("spellcheck", "false");
     span.classList.add("active-editing");
     span.focus();
+    placeCaret(span, clientX, clientY, explicitOffset);
+  }
 
+  function placeCaret(span: HTMLElement, clientX?: number, clientY?: number, explicitOffset?: number): void {
     if (explicitOffset !== undefined) {
       setCaretPosition(span, explicitOffset);
     } else if (clientX !== undefined && clientY !== undefined) {
@@ -553,7 +678,7 @@
       currentLines.splice(selInfo.startLine, deleteCount);
     }
     reviewState.currentLines = currentLines;
-    triggerSave(vscode, selInfo.startLine, selInfo.startOffset);
+    saveAndEdit(selInfo.startLine, selInfo.startOffset);
   }
 
   function replaceSelectionWithText(selInfo: SelectionInfo, insertedText: string): void {
@@ -572,7 +697,7 @@
         currentLines.splice(selInfo.startLine, deleteCount);
       }
       reviewState.currentLines = currentLines;
-      triggerSave(vscode, selInfo.startLine, selInfo.startOffset + insertLines[0].length);
+      saveAndEdit(selInfo.startLine, selInfo.startOffset + insertLines[0].length);
     } else {
       const firstLine = before + insertLines[0];
       const lastLine = insertLines[insertLines.length - 1] + after;
@@ -584,7 +709,7 @@
       reviewState.currentLines = currentLines;
       const targetLine = selInfo.startLine + insertLines.length - 1;
       const targetOffset = insertLines[insertLines.length - 1].length;
-      triggerSave(vscode, targetLine, targetOffset);
+      saveAndEdit(targetLine, targetOffset);
     }
   }
 
@@ -644,7 +769,7 @@
   }
 
   function onRightMouseUp(e: MouseEvent) {
-    if (readOnly) return;
+    if (readOnly || e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (target.closest("button, input, .block-chk")) return;
 
@@ -682,12 +807,14 @@
                      ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y"));
       if (isUndo) {
         e.preventDefault();
+        stopEditing();
         performUndo(vscode);
         syncFromSingleton();
         return;
       }
       if (isRedo) {
         e.preventDefault();
+        stopEditing();
         performRedo(vscode);
         syncFromSingleton();
         return;
@@ -774,7 +901,7 @@
         currentLines[lineNum - 1] = before;
         currentLines.splice(lineNum, 0, newLineText);
         reviewState.currentLines = currentLines;
-        triggerSave(vscode, lineNum + 1, indent.length);
+        saveAndEdit(lineNum + 1, indent.length);
         return;
       }
 
@@ -790,7 +917,7 @@
           currentLines[lineNum - 2] = merged;
           currentLines.splice(lineNum - 1, 1);
           reviewState.currentLines = currentLines;
-          triggerSave(vscode, lineNum - 1, prevText.length);
+          saveAndEdit(lineNum - 1, prevText.length);
           return;
         }
       }
@@ -798,12 +925,19 @@
   }
 
   function handleLineInput(span: HTMLElement) {
-    const lineRow = span.closest(".editor-line");
-    const lineNum = parseInt(lineRow?.getAttribute("data-line") || "1", 10);
-    const curText = (span.textContent || "").replace(/\u00A0/g, " ");
-    currentLines[lineNum - 1] = curText;
+    // VS Code also runs the undo of the browser, on a line that is no longer edited
+    if (span !== activeEditableSpan) return;
+    const lineNum = lineOf(span);
+    if (!hasHistoryForTyping) {
+      // One undo step until the next pause, when the text is saved
+      pushHistoryState(currentLines.join("\n"), rightPaneEl?.scrollTop);
+      hasHistoryForTyping = true;
+    }
+    currentLines[lineNum - 1] = textOf(span);
     reviewState.currentLines = currentLines;
-    queueDebouncedSave(vscode, lineNum, getCaretOffset(span));
+    queueDebouncedSave(vscode, lineNum, getCaretOffset(span), () => {
+      hasHistoryForTyping = false;
+    });
   }
 
   // Global Keydown Listeners
@@ -814,12 +948,14 @@
                      ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y"));
       if (isUndo) {
         e.preventDefault();
+        stopEditing();
         performUndo(vscode);
         syncFromSingleton();
         return;
       }
       if (isRedo) {
         e.preventDefault();
+        stopEditing();
         performRedo(vscode);
         syncFromSingleton();
         return;
@@ -851,6 +987,14 @@
         hideDiffNavigationHint();
         const data = msg.payload;
         const isSameFile = (filePath && filePath === (data.path || ""));
+        if (data.focusTarget) saveAnswered();
+        // An answer to an earlier save must not undo what was typed since
+        if (isSameFile && hasUnsavedText()) return;
+
+        const waiting = isSameFile ? afterSave : null;
+        afterSave = null;
+        if (waiting) queueMicrotask(waiting);
+
         const isIdentical = isSameFile &&
           diff === (data.diff || "") &&
           stagedDiff === (data.stagedDiff || "") &&
@@ -859,11 +1003,15 @@
           imageDiff?.baseDataUri === data.imageDiff?.baseDataUri &&
           imageDiff?.currentDataUri === data.imageDiff?.currentDataUri &&
           readOnly === (data.readOnly === true) &&
+          baseHash === (data.baseHash || "") &&
+          baseTitle === (data.baseTitle || "") &&
+          targetTitle === (data.targetTitle || "") &&
           !data.focusTarget;
 
         if (isIdentical) return;
 
         if (!isSameFile) {
+          flushQueuedSave(vscode);
           if (runtime.scrollAnimId) {
             cancelAnimationFrame(runtime.scrollAnimId);
             runtime.scrollAnimId = null;
@@ -876,6 +1024,7 @@
           undoStack.length = 0;
           redoStack.length = 0;
           svgViewMode = 'preview';
+          expanded = [];
         }
 
         baseImageDim = null;
@@ -892,12 +1041,23 @@
         filesList = data.filesList || [];
         currentFileIndex = data.currentFileIndex || 0;
         readOnly = data.readOnly === true;
+        baseHash = data.baseHash || "";
         baseTitle = data.baseTitle || "";
         targetTitle = data.targetTitle || "";
+
+        const edited = activeEditableSpan;
+        const caret = edited ? { line: lineOf(edited), offset: getCaretOffset(edited), text: textOf(edited) } : null;
+        if (!isSameFile || readOnly) stopEditing();
 
         syncToSingleton();
         parseDiffData(reviewState.diff);
         syncFromSingleton();
+
+        if (activeEditableSpan && caret && currentLines[caret.line - 1] !== caret.text) {
+          // The file changed on disk under the caret
+          stopEditing();
+          void editLineAt(caret.line, caret.offset);
+        }
 
         vscode.postMessage({
           type: "webviewLog",
@@ -908,24 +1068,24 @@
           if (runtime.savedScrollTop !== null && rightPaneEl && leftPaneEl) {
             runtime.isSyncing = true;
             rightPaneEl.scrollTop = runtime.savedScrollTop;
-            leftPaneEl.scrollTop = mapRightToLeft(runtime.savedScrollTop);
+            if (options.syncScroll) leftPaneEl.scrollTop = matchingTop("right", runtime.savedScrollTop);
             updateScrollPositions();
             requestAnimationFrame(() => {
               runtime.isSyncing = false;
             });
           } else {
             updateScrollPositions();
-            if (blocks && blocks.length > 0) {
+            if (viewBlocks.length > 0) {
               const targetDir = (reviewState.pendingJumpDirection !== null && reviewState.pendingJumpDirection !== undefined)
                 ? reviewState.pendingJumpDirection
                 : 1;
               reviewState.pendingJumpDirection = null;
               reviewState.pendingFromFileList = null;
-              const targetIdx = targetDir > 0 ? 0 : blocks.length - 1;
+              const targetIdx = targetDir > 0 ? 0 : viewBlocks.length - 1;
               jumpToBlock(targetIdx, false);
-              highlightActiveBlock(blocks[targetIdx].id);
+              highlightActiveBlock(viewBlocks[targetIdx].id);
               window.focus();
-              rightPaneEl?.focus();
+              (unifiedPaneEl ?? rightPaneEl)?.focus();
             }
           }
         });
@@ -1047,10 +1207,13 @@
       if (!text || !tooltipEl) return;
       const shortcut = target.getAttribute("data-shortcut");
 
-      tooltipEl.innerHTML = `
-        <span class="tooltip-text">${text}</span>
-        ${shortcut ? `<span class="tooltip-shortcut">${shortcut}</span>` : ""}
-      `;
+      const part = (name: string, value: string) => {
+        const el = document.createElement("span");
+        el.className = name;
+        el.textContent = value;
+        return el;
+      };
+      tooltipEl.replaceChildren(part("tooltip-text", text), ...(shortcut ? [part("tooltip-shortcut", shortcut)] : []));
       tooltipEl.style.display = "flex";
       tooltipEl.classList.remove("visible");
 
@@ -1093,6 +1256,8 @@
 
   onMount(() => {
     runtime.updateRibbonsFn = updateScrollPositions;
+    runtime.getBlocks = () => viewBlocks;
+    runtime.scrollTargets = scrollTargets;
     runtime.setActiveBlockId = (id: number | null) => {
       activeBlockId = id;
     };
@@ -1131,60 +1296,61 @@
 </script>
 
 <div class="studio-diff-container">
-  <!-- Toolbar -->
   <ReviewToolbar
-    {fileName}
-    {fileDir}
-    diffCount={blocks.length}
-    hasPrev={currentFileIndex > 0}
-    hasNext={currentFileIndex < filesList.length - 1}
-    {readOnly}
-    {highlightWords}
-    {isMasterChecked}
-    {isMasterIndeterminate}
-    onToggleHighlightWords={() => { highlightWords = !highlightWords; }}
-    onPrevDiff={() => jumpDiff(-1, vscode)}
-    onNextDiff={() => jumpDiff(1, vscode)}
-    onTickAll={handleTickAll}
-    onToggleMasterStage={handleToggleMasterStage}
-    onOpenFile={() => { if (filePath) vscode.postMessage({ type: 'openFile', payload: filePath }); }}
-    onRollbackAll={() => {
-      if (blocks.length > 0 && blocks[0].patchContent) {
-        vscode.postMessage({ type: 'rollbackHunk', payload: { patch: blocks[0].patchContent } });
-      }
-    }}
-    onPrevFile={() => {
-      if (currentFileIndex > 0) {
-        reviewState.pendingJumpDirection = -1;
-        reviewState.pendingFromFileList = true;
-        vscode.postMessage({ type: 'navigateFile', payload: currentFileIndex - 1 });
-      }
-    }}
-    onNextFile={() => {
-      if (currentFileIndex < filesList.length - 1) {
-        reviewState.pendingJumpDirection = 1;
-        reviewState.pendingFromFileList = true;
-        vscode.postMessage({ type: 'navigateFile', payload: currentFileIndex + 1 });
-      }
-    }}
-    onRefresh={() => vscode.postMessage({ type: 'refreshDiff', payload: filePath })}
+    {options}
+    status={statusText(viewBlocks, blocks.length, options, readOnly)}
+    files={filesList}
+    {currentFileIndex}
     imageMode={imageDiff?.kind ?? null}
     {svgViewMode}
+    onChange={changeOptions}
+    onPrevDiff={() => jumpDiff(-1, vscode)}
+    onNextDiff={() => jumpDiff(1, vscode)}
+    onOpenFile={() => { if (filePath) vscode.postMessage({ type: 'openFile', payload: filePath }); }}
+    onGoToFile={(index) => goToFile(index, index < currentFileIndex ? -1 : 1)}
     onToggleSvgViewMode={() => { svgViewMode = svgViewMode === 'preview' ? 'code' : 'preview'; }}
   />
+
+  {#snippet lock()}
+    <svg class="header-lock" width="12" height="12" viewBox="0 0 12 12" fill="none" role="img" aria-label="Read-only">
+      <rect x="2" y="5.5" width="8" height="5" rx="1" stroke="currentColor" />
+      <path d="M4 5.5V3.5a2 2 0 0 1 4 0v2" stroke="currentColor" />
+    </svg>
+  {/snippet}
 
   <!-- Column Headers -->
   <div class="studio-diff-columns-header">
     <div class="col-header-pane left-header">
-      <span class="pane-title">{baseTitle || "Base revision (HEAD)"}</span>
+      {@render lock()}
+      <span class="pane-revision">{baseTitle || baseHash || "HEAD"}</span>
+      <span class="pane-title" title={filePath}>{filePath}</span>
     </div>
     <div class="col-header-gutter"></div>
     <div class="col-header-pane right-header">
-      <span class="pane-title">{targetTitle || "Current version"}</span>
       {#if readOnly}
-        <span class="readonly-badge" title="Historical commit is read-only">Read-only</span>
+        {@render lock()}
+        <span class="pane-revision">{targetTitle || "Current version"}</span>
       {:else}
-        <span class="editable-badge" title="You can edit this file directly">✎ Editable</span>
+        <label class="current-version-label" data-tooltip="Stage / Unstage entire file">
+          <span class="studio-chk-wrap">
+            <input
+              type="checkbox"
+              id="chk-master-version"
+              checked={isMasterChecked}
+              indeterminate={isMasterIndeterminate}
+              onchange={handleToggleMasterStage}
+            />
+            <span class="chk-custom">
+              <svg class="chk-mark" width="10" height="10" viewBox="0 0 10 10" fill="none">
+                <path d="M1.8 5.2L4 7.4L8.2 2.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <svg class="chk-indet" width="10" height="10" viewBox="0 0 10 10" fill="none">
+                <path d="M2 5H8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </span>
+          </span>
+          <span>{targetTitle || "Current version"}</span>
+        </label>
       {/if}
     </div>
     {#if !showImagePreview}
@@ -1193,7 +1359,24 @@
   </div>
 
   <!-- Diff Viewport Wrapper -->
-  <div class="studio-diff-viewport-wrapper">
+  {#snippet emptyHint()}
+    <div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground, #7f848e); font-size: 13px; pointer-events: none;">
+      <span>{filePath ? 'No differences or empty file' : 'Loading diff...'}</span>
+    </div>
+  {/snippet}
+
+  {#snippet foldLine(fold: number)}
+    <button type="button" class="fold-row" title="Show unchanged lines" onclick={() => expandFold(fold)}>
+      <span>{folds[fold].right[1] - folds[fold].right[0] + 1} unchanged lines</span>
+    </button>
+  {/snippet}
+
+  <div
+    class="studio-diff-viewport-wrapper"
+    class:hide-line-numbers={!options.lineNumbers}
+    class:show-indent-guides={options.indentGuides}
+    style:--indent-unit={`${indentUnit}ch`}
+  >
     {#if showImagePreview && imageDiff}
       <!-- Left Image Pane (Base) -->
       <div class="image-diff-pane left-pane">
@@ -1254,6 +1437,35 @@
           <div class="image-diff-empty">No current image (Deleted)</div>
         {/if}
       </div>
+    {:else if isUnified}
+      <div class="editor-pane unified-pane" tabindex="0" role="region" aria-label="Unified diff" bind:this={unifiedPaneEl}>
+        {#if hasNoLines}
+          {@render emptyHint()}
+        {:else}
+          <div class="editor-lines-container">
+            {#each unifiedRenderLines as line (line.key)}
+              {#if line.fold >= 0}
+                {@render foldLine(line.fold)}
+              {:else}
+                <div class={line.rowClass}>
+                  <span class="gutter-num">{line.left ?? ""}</span>
+                  <span class="gutter-num gutter-num-right">{line.right ?? ""}</span>
+                  {#if !readOnly}
+                    <span class="unified-controls">
+                      {#if line.block}
+                        <BlockControls block={line.block} onRevert={handleRevertBlock} onToggleStage={handleToggleStageBlock} />
+                      {/if}
+                    </span>
+                  {/if}
+                  <span class="line-content" style:--indent={line.indent}>{@html line.html || "&nbsp;"}</span>
+                </div>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <OverviewRuler blocks={viewBlocks} rowsOf={rowsOfBlock} totalRows={unified.length} onJumpToBlock={(idx) => jumpToBlock(idx, true)} />
     {:else}
       <!-- Left Pane (Base) -->
       <div
@@ -1263,17 +1475,19 @@
         onwheel={(e) => onWheelPane(leftPaneEl, "left", e)}
         onpointerdown={() => setScroller("left")}
       >
-        {#if leftRenderLines.length === 0 && rightRenderLines.length === 0}
-          <div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground, #7f848e); font-size: 13px; pointer-events: none;">
-            <span>{filePath ? 'No differences or empty file' : 'Loading diff...'}</span>
-          </div>
+        {#if hasNoLines}
+          {@render emptyHint()}
         {:else}
           <div class="editor-lines-container">
-            {#each leftRenderLines as line (line.lineNum)}
-              <div class={line.rowClass} data-line={line.lineNum}>
-                <span class="gutter-num">{line.lineNum}</span>
-                <span class="line-content">{@html line.html || "&nbsp;"}</span>
-              </div>
+            {#each leftRenderLines as line (line.key)}
+              {#if line.fold >= 0}
+                {@render foldLine(line.fold)}
+              {:else}
+                <div class={line.rowClass} data-line={line.lineNum}>
+                  <span class="gutter-num">{line.lineNum}</span>
+                  <span class="line-content" style:--indent={line.indent}>{@html line.html || "&nbsp;"}</span>
+                </div>
+              {/if}
             {/each}
             {#each leftInsertions as ins (ins.id)}
               <div class="diff-insertion-line insertion-add" style={`top: ${ins.topY}px;`}></div>
@@ -1285,7 +1499,9 @@
       <!-- Middle Gutter (SVG Ribbons & Actions) -->
       <DiffRibbon
         bind:gutterEl={middleGutterEl}
-        {blocks}
+        blocks={viewBlocks}
+        leftRow={(line) => leftRows.row(line)}
+        rightRow={(line) => rightRows.row(line)}
         {sLeft}
         {sRight}
         {viewH}
@@ -1309,23 +1525,26 @@
         onkeydown={onRightKeyDown}
         onpaste={onRightPaste}
       >
-        {#if leftRenderLines.length === 0 && rightRenderLines.length === 0}
-          <div style="height: 100%; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground, #7f848e); font-size: 13px; pointer-events: none;">
-            <span>{filePath ? 'No differences or empty file' : 'Loading diff...'}</span>
-          </div>
+        {#if hasNoLines}
+          {@render emptyHint()}
         {:else}
           <div class="editor-lines-container">
-            {#each rightRenderLines as line (line.lineNum)}
-              <div class={`${line.rowClass} in-right`} data-line={line.lineNum}>
-                <span class="gutter-num">{line.lineNum}</span>
-                <span
-                  class="line-content"
-                  data-line={line.lineNum}
-                  oninput={(e) => handleLineInput(e.currentTarget as HTMLElement)}
-                >
-                  {@html line.html || "&nbsp;"}
-                </span>
-              </div>
+            {#each rightRenderLines as line (line.key)}
+              {#if line.fold >= 0}
+                {@render foldLine(line.fold)}
+              {:else}
+                <div class={`${line.rowClass} in-right`} data-line={line.lineNum}>
+                  <span class="gutter-num">{line.lineNum}</span>
+                  <span
+                    class="line-content"
+                    style:--indent={line.indent}
+                    data-line={line.lineNum}
+                    oninput={(e) => handleLineInput(e.currentTarget as HTMLElement)}
+                  >
+                    {@html (editing?.line === line.lineNum ? editing.html : line.html) || "&nbsp;"}
+                  </span>
+                </div>
+              {/if}
             {/each}
             {#each rightInsertions as ins (ins.id)}
               <div class="diff-insertion-line insertion-del" style={`top: ${ins.topY}px;`}></div>
@@ -1336,8 +1555,9 @@
 
       <!-- Overview Ruler -->
       <OverviewRuler
-        {blocks}
-        totalLines={Math.max(currentLines.length, baseLines.length, 1)}
+        blocks={viewBlocks}
+        rowsOf={rowsOfBlock}
+        totalRows={rightRows.items.length}
         onJumpToBlock={(idx) => jumpToBlock(idx, true)}
       />
     {/if}

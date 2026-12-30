@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flushSync, onMount, tick, untrack } from "svelte";
   import { highlightCode, tokenize } from "$shared/syntaxHighlight";
-  import { postMessage } from "$shared/vscodeApi";
+  import { getVsCodeApi, postMessage } from "$shared/vscodeApi";
   import type { ConflictHunk, ExtensionToMergeMessage, MergeBlame, MergeSide } from "$shared/protocol";
   import {
     applyNonConflictingForSide,
@@ -1179,6 +1179,8 @@
       if (msg.type === "loadMergeData") {
         const data = msg.payload;
         filePath = data.filePath;
+        // Tells the extension which file to open again after a window reload
+        getVsCodeApi()?.setState({ filePath });
         fileName = data.fileName;
         yoursBranch = data.yoursBranch || "Current version";
         theirsBranch = data.theirsBranch || "Incoming version";

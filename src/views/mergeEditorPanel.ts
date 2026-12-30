@@ -74,13 +74,7 @@ export class MergeEditorPanel {
       MergeEditorPanel.viewType,
       `Merge: ${fileName}`,
       vscode.ViewColumn.Active,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [
-          vscode.Uri.joinPath(extensionUri, 'dist', 'webview'),
-        ],
-      },
+      { ...MergeEditorPanel.webviewOptions(extensionUri), retainContextWhenHidden: true },
     );
 
     MergeEditorPanel.currentPanel = new MergeEditorPanel(
@@ -90,6 +84,37 @@ export class MergeEditorPanel {
       filePath,
     );
     return MergeEditorPanel.currentPanel;
+  }
+
+  /**
+   * Fills the editor that VS Code opens again after a reload, or closes it when
+   * the file no longer has a conflict. `state` is what the webview saved.
+   */
+  static async restore(
+    panel: vscode.WebviewPanel,
+    state: { filePath?: string } | undefined,
+    extensionUri: vscode.Uri,
+    gitService: GitService,
+  ): Promise<void> {
+    const filePath = state?.filePath;
+    const conflictInfo = await gitService.getConflictInfo().catch(() => undefined);
+    if (
+      MergeEditorPanel.currentPanel ||
+      !filePath ||
+      !conflictInfo?.conflicts.some(conflict => conflict.path === filePath)
+    ) {
+      panel.dispose();
+      return;
+    }
+    panel.webview.options = MergeEditorPanel.webviewOptions(extensionUri);
+    MergeEditorPanel.currentPanel = new MergeEditorPanel(panel, extensionUri, gitService, filePath);
+  }
+
+  private static webviewOptions(extensionUri: vscode.Uri): vscode.WebviewOptions {
+    return {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(extensionUri, 'dist', 'webview')],
+    };
   }
 
   private async loadConflictData(filePath: string): Promise<void> {

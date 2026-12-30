@@ -216,6 +216,40 @@ test('conflict: the blame of a side is read once for each time the file is opene
   ext.MergeEditorPanel.currentPanel = undefined;
 });
 
+test('conflict: the merge windows come back after a reload only while there is a conflict', async () => {
+  const r = twoSides();
+  r.try('merge', 'feature');
+  const uri = { path: '/ext' };
+  const reopen = async (state?: any) => {
+    ext.MergeEditorPanel.currentPanel = ext.ConflictsDialogPanel.currentPanel = undefined;
+    const [list, editor] = [fakeWebview(), fakeWebview()];
+    const closed: string[] = [];
+    list.view.dispose = () => { closed.push('list'); };
+    editor.view.dispose = () => { closed.push('editor'); };
+    await ext.ConflictsDialogPanel.restore(list.view, uri, r.service);
+    await ext.MergeEditorPanel.restore(editor.view, state, uri, r.service);
+    await list.send({ type: 'ready' });
+    await editor.send({ type: 'ready' });
+    return { list, editor, closed };
+  };
+  const open = await reopen({ filePath: 'f.txt' });
+  assert.deepEqual(open.closed, []);
+  assert.equal(open.list.last('updateConflictInfo').conflicts[0].path, 'f.txt');
+  assert.equal(open.editor.last('loadMergeData').filePath, 'f.txt');
+  // Another one is open already, or the webview had saved nothing
+  const second = fakeWebview();
+  let closed = false;
+  second.view.dispose = () => { closed = true; };
+  await ext.MergeEditorPanel.restore(second.view, { filePath: 'f.txt' }, uri, r.service);
+  assert.equal(closed, true);
+  assert.deepEqual((await reopen()).closed, ['editor']);
+
+  r.write('f.txt', lines(9));
+  r.git('add', 'f.txt');
+  assert.deepEqual((await reopen({ filePath: 'f.txt' })).closed, ['list', 'editor']);
+  ext.MergeEditorPanel.currentPanel = ext.ConflictsDialogPanel.currentPanel = undefined;
+});
+
 test('conflict: each side of a merge has its own blame', async () => {
   const r = twoSides();
   r.try('merge', 'feature');

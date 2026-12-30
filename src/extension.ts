@@ -247,6 +247,21 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
+  // Without these, VS Code keeps the floating windows after a reload but leaves them empty
+  context.subscriptions.push(
+    vscode.window.registerWebviewPanelSerializer(ConflictsDialogPanel.viewType, {
+      deserializeWebviewPanel: panel => ConflictsDialogPanel.restore(panel, context.extensionUri, gitService),
+    }),
+    vscode.window.registerWebviewPanelSerializer(MergeEditorPanel.viewType, {
+      deserializeWebviewPanel: (panel, state) =>
+        MergeEditorPanel.restore(panel, state, context.extensionUri, gitService),
+    }),
+    // The commits to push may have changed since: the dialog is opened again when needed
+    vscode.window.registerWebviewPanelSerializer(PushDialogPanel.viewType, {
+      deserializeWebviewPanel: async panel => panel.dispose(),
+    }),
+  );
+
   // Merge conflict resolution (Floating Window)
   context.subscriptions.push(
     vscode.commands.registerCommand('jetgit.resolveConflicts', async () => {

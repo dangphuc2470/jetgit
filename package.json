@@ -64,7 +64,10 @@
     "onCommand:jetgit.toggleBlame",
     "onView:jetgit.commitView",
     "onView:jetgit.branches",
-    "onView:jetgit.changelists"
+    "onView:jetgit.changelists",
+    "onWebviewPanel:jetgit.conflictsDialogWindow",
+    "onWebviewPanel:jetgit.mergeEditor",
+    "onWebviewPanel:jetgit.pushDialogWindow"
   ],
   "main": "./dist/extension.js",
   "contributes": {

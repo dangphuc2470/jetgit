@@ -104,6 +104,7 @@ export function fakeWebview() {
     webview, visible: true, title: '', viewColumn: 1, badge: undefined as any,
     reveal() {}, show() {}, dispose() {},
     onDidDispose: () => ({ dispose() {} }), onDidChangeVisibility: () => ({ dispose() {} }),
+    onDidChangeViewState: () => ({ dispose() {} }),
   };
   return {
     view, posted,
@@ -137,6 +138,7 @@ export { GraphViewProvider } from './src/views/graphPanel';
 export { CommitReviewPanel } from './src/views/commitReviewPanel';
 export { ChangelistTreeProvider } from './src/views/changelistTree';
 export { MergeEditorPanel } from './src/views/mergeEditorPanel';
+export { ConflictsDialogPanel } from './src/views/conflictsDialogPanel';
 export * as conflictResolution from './src/views/graphActions/conflictResolution';
 export { handleCommitAction } from './src/views/graphActions/commitActions';
 export { handleRemoteAction } from './src/views/graphActions/remoteActions';

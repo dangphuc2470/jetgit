@@ -259,11 +259,39 @@ export type ExtensionToGraphMessage =
   | { type: 'pullError'; payload: { error: string } }
   | { type: 'fetchSuccess' }
   | { type: 'fetchError'; payload: { error: string } }
-  | { type: 'authSuccess'; payload: { remote: string } }
+  | AuthDialogMessage
   | { type: 'scrollToCommit'; payload: string }
   | { type: 'openCheckoutBranchDialog'; payload: { remoteRef: string; defaultName?: string } }
   | { type: 'themeTokens'; payload: Record<string, string> }
   | { type: 'tasksUpdate'; payload: TaskItem[] };
+
+export interface SavedLogin {
+  username: string;
+  /** By git's credential helper, in the remote's address, or in memory until the window closes. */
+  keptIn: 'git' | 'url' | 'session';
+}
+
+export interface AuthRemote {
+  remote: string;
+  url: string;
+  host: string;
+  saved?: SavedLogin;
+}
+
+export interface AuthDialogInfo extends AuthRemote {
+  defaultUsername: string;
+  /** Remotes to choose from when the user opened the dialog. */
+  remotes?: AuthRemote[];
+  /** Why the dialog opened by itself. */
+  problem?: 'missing' | 'refused' | 'denied';
+  /** What the remote said about it. */
+  detail?: string;
+}
+
+export type AuthDialogMessage =
+  | { type: 'showAuthDialog'; payload: AuthDialogInfo }
+  | { type: 'authSuccess'; payload: { remote: string; retrying?: boolean } }
+  | { type: 'authError'; payload: { remote: string; error: string } };
 
 export interface TaskItem {
   id: string;
@@ -397,7 +425,8 @@ export type ConflictsToExtensionMessage =
 
 export type ExtensionToPushMessage =
   | { type: 'updatePushInfo'; payload: any }
-  | { type: 'pushFailed'; error: string };
+  | { type: 'pushFailed'; error: string }
+  | AuthDialogMessage;
 
 export type PushToExtensionMessage =
   | { type: 'close' }

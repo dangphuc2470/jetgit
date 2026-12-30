@@ -644,23 +644,109 @@ if (typeof window !== 'undefined') {
 
   export let activeAuthDialog: HTMLElement | null = null;
 
-  export function openGitAuthDialog(authInfo) {
-    if (activeAuthDialog) {
-      activeAuthDialog.remove();
-      activeAuthDialog = null;
+  let closeAuthDialog = () => {};
+
+  /** A list of options under a button, in the colors of the theme (the browser's own select ignores them). */
+  function openOptions(button: HTMLElement, options: string[], selected: string, onPick: (option: string) => void): void {
+    const host = button.closest(".as-branch-dialog-overlay") as HTMLElement;
+    const open = host.querySelector(".as-options") as any;
+    if (open) {
+      open.close();
+      return;
     }
+    const box = button.getBoundingClientRect();
+    const list = document.createElement("div") as any;
+    list.className = "as-options";
+    list.setAttribute("role", "listbox");
+    list.tabIndex = -1;
+    list.style.cssText = `position:fixed;left:${box.left}px;top:${box.bottom + 4}px;min-width:${box.width}px;max-height:${Math.max(80, window.innerHeight - box.bottom - 12)}px;overflow:auto;box-sizing:border-box;padding:4px;outline:none;background:var(--vscode-menu-background,#2b2d30);color:var(--vscode-menu-foreground,#dfe1e5);border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 6px 18px var(--vscode-widget-shadow,rgba(0,0,0,0.45));font-size:12.5px;`;
+    let active = Math.max(0, options.indexOf(selected));
+    const rows = options.map((option, i) => {
+      const row = document.createElement("div");
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(option === selected));
+      row.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 12px 4px 6px;border-radius:4px;cursor:pointer;white-space:nowrap;";
+      row.innerHTML = `<span style="width:12px;">${option === selected ? "✓" : ""}</span><span>${escapePushHtml(option)}</span>`;
+      row.onmouseenter = () => mark(i);
+      row.onclick = () => pick(i);
+      list.appendChild(row);
+      return row;
+    });
+    const mark = (i: number) => {
+      active = (i + rows.length) % rows.length;
+      rows.forEach((row, n) => {
+        row.style.background = n === active ? "var(--vscode-menu-selectionBackground,var(--vscode-list-hoverBackground))" : "";
+        row.style.color = n === active ? "var(--vscode-menu-selectionForeground,inherit)" : "";
+      });
+    };
+    const outside = (e: Event) => {
+      if (!list.contains(e.target) && !button.contains(e.target as Node)) list.close();
+    };
+    list.close = () => {
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("resize", list.close);
+      list.remove();
+      button.focus();
+    };
+    const pick = (i: number) => {
+      list.close();
+      onPick(options[i]);
+    };
+    list.onkeydown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "ArrowDown") mark(active + 1);
+      else if (e.key === "ArrowUp") mark(active - 1);
+      else if (e.key === "Enter" || e.key === " ") pick(active);
+      else if (e.key === "Escape" || e.key === "Tab") list.close();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("resize", list.close);
+    host.appendChild(list);
+    mark(active);
+    list.focus();
+  }
+
+  /** Shows, closes or updates the sign-in dialog. Returns whether the message was about it. */
+  export function handleAuthMessage(msg: any): boolean {
+    if (msg.type === "showAuthDialog") {
+      openGitAuthDialog(msg.payload);
+      return true;
+    }
+    if (msg.type === "authSuccess") {
+      closeAuthDialog();
+      return true;
+    }
+    if (msg.type === "authError") {
+      if (activeAuthDialog) {
+        const find = (id: string) => activeAuthDialog!.querySelector(id) as any;
+        const error = find("#as-auth-error-msg");
+        error.style.display = "block";
+        error.textContent = msg.payload?.error || "Authentication failed. Please verify credentials.";
+        find("#as-auth-submit").disabled = false;
+        find("#as-auth-spinner").style.display = "none";
+        find("#as-auth-btn-text").textContent = "Log In";
+      }
+      return true;
+    }
+    return false;
+  }
+
+  export function openGitAuthDialog(authInfo) {
+    closeAuthDialog();
 
     const overlay = document.createElement("div");
     overlay.className = "as-branch-dialog-overlay as-auth-dialog-overlay";
     overlay.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;z-index:99999;backdrop-filter:blur(1px);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
 
-    const remote = authInfo?.remote || "origin";
-    const rawUrl = authInfo?.url || "";
-    let hostName = authInfo?.host || remote;
-    if (!authInfo?.host && rawUrl) {
-      try { hostName = new URL(rawUrl).host; } catch {}
-    }
-    const defaultUsername = authInfo?.defaultUsername || "phucdnh";
+    /** The remote shown now; the user can switch when there are several. */
+    let current = authInfo;
+    const remotes = authInfo?.remotes || [];
+    const defaultUsername = authInfo?.defaultUsername || "";
+    const notice = {
+      refused: "The saved login for this remote no longer works. Enter a new token.",
+      denied: "This account or token has no permission for this repository. Use one with read and write access.",
+    }[authInfo?.problem] || "";
 
     const card = document.createElement("div");
     card.className = "as-dialog-card";
@@ -669,7 +755,6 @@ if (typeof window !== 'undefined') {
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
         <span class="as-auth-title" style="font-weight:600;font-size:13px;color:var(--vscode-editor-foreground,#dfe1e5);">
-          Log In to ${escapePushHtml(hostName)}
         </span>
         <button class="as-dialog-close-btn as-dot-close" title="Close" type="button" style="background:none;border:none;color:var(--vscode-icon-foreground,var(--vscode-descriptionForeground,#8c9199));width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;border-radius:4px;padding:0;outline:none;">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/></svg>
@@ -677,12 +762,24 @@ if (typeof window !== 'undefined') {
       </div>
       <div style="padding:16px 20px 12px 20px;display:flex;flex-direction:column;gap:12px;">
         <div style="font-size:12.5px;color:var(--vscode-descriptionForeground,#9aa0a6);line-height:1.4;">
-          Authentication required for remote <strong style="color:var(--vscode-editor-foreground,#dfe1e5);">${escapePushHtml(remote)}</strong>:
-          <div style="color:var(--vscode-textLink-foreground,#56a8f5);font-family:monospace;font-size:11.5px;margin-top:3px;word-break:break-all;user-select:text;">${escapePushHtml(rawUrl)}</div>
+          <span>Remote:</span>
+          ${remotes.length > 1
+            ? `<button id="as-auth-remote" type="button" aria-haspopup="listbox" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px;background:var(--vscode-dropdown-background,#1e1f22);color:var(--vscode-editor-foreground,#dfe1e5);border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border));border-radius:4px;padding:3px 6px 3px 8px;font-size:12.5px;font-family:inherit;cursor:pointer;"><span></span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6l4 4 4-4"/></svg></button>`
+            : `<strong style="color:var(--vscode-editor-foreground,#dfe1e5);">${escapePushHtml(authInfo?.remote)}</strong>`}
+          <div id="as-auth-url" style="color:var(--vscode-textLink-foreground,#56a8f5);font-family:monospace;font-size:11.5px;margin-top:3px;word-break:break-all;user-select:text;"></div>
         </div>
 
+        <div id="as-auth-notice" style="display:${notice ? "block" : "none"};font-size:12.5px;line-height:1.4;padding:6px 10px;border-radius:4px;background:var(--vscode-inputValidation-warningBackground,rgba(255,180,0,0.12));">
+          ${escapePushHtml(notice)}
+          ${authInfo?.detail ? `<div style="margin-top:3px;opacity:0.8;word-break:break-word;">${escapePushHtml(authInfo.detail)}</div>` : ""}
+        </div>
+
+        <div id="as-auth-saved" style="display:none;font-size:13px;line-height:1.5;padding:4px 0 8px;"></div>
+
+        <div id="as-auth-form" style="display:flex;flex-direction:column;gap:12px;">
+
         <div style="display:flex;border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));gap:16px;margin-top:2px;">
-          <button id="as-auth-tab-token" type="button" style="background:none;border:none;border-bottom:2px solid var(--vscode-button-background,#3574f0);color:var(--vscode-editor-foreground,#dfe1e5);font-weight:600;font-size:13px;padding:6px 2px;cursor:pointer;outline:none;">
+          <button id="as-auth-tab-token" type="button" style="background:none;border:none;border-bottom:2px solid var(--vscode-panelTitle-activeBorder,var(--vscode-focusBorder,#3574f0));color:var(--vscode-editor-foreground,#dfe1e5);font-weight:600;font-size:13px;padding:6px 2px;cursor:pointer;outline:none;">
             Token
           </button>
           <button id="as-auth-tab-password" type="button" style="background:none;border:none;border-bottom:2px solid transparent;color:var(--vscode-descriptionForeground,#8c9199);font-weight:500;font-size:13px;padding:6px 2px;cursor:pointer;outline:none;">
@@ -705,7 +802,7 @@ if (typeof window !== 'undefined') {
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
             <label for="as-auth-token-username" style="font-size:12.5px;color:var(--vscode-editor-foreground,#dfe1e5);font-weight:500;">Username:</label>
-            <input type="text" id="as-auth-token-username" value="${escapeAttr(defaultUsername)}" placeholder="e.g. phucdnh" style="background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;padding:6px 8px;font-size:13px;outline:none;font-family:inherit;">
+            <input type="text" id="as-auth-token-username" value="${escapeAttr(defaultUsername)}" placeholder="Username" style="background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;padding:6px 8px;font-size:13px;outline:none;font-family:inherit;">
           </div>
         </div>
 
@@ -728,11 +825,12 @@ if (typeof window !== 'undefined') {
         <div style="display:flex;align-items:center;margin-top:2px;">
           <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;cursor:pointer;color:var(--vscode-editor-foreground,#dfe1e5);user-select:none;">
             <input type="checkbox" id="as-auth-remember" class="as-custom-chk" checked style="width:14px;height:14px;cursor:pointer;margin:0;">
-            <span>Remember credentials (save into repository remote configuration)</span>
+            <span>Remember (saved by git's credential helper, such as Keychain)</span>
           </label>
         </div>
+        </div>
 
-        <div id="as-auth-error-msg" style="display:none;color:var(--vscode-inputValidation-errorForeground,#ff5252);font-size:12px;line-height:1.35;padding:6px 10px;background:var(--vscode-inputValidation-errorBackground,rgba(255,82,82,0.12));border-radius:4px;border-left:3px solid var(--vscode-inputValidation-errorBorder,#ff5252);"></div>
+        <div id="as-auth-error-msg" style="display:none;color:var(--vscode-inputValidation-errorForeground,#ff5252);font-size:12px;line-height:1.35;padding:6px 10px;background:var(--vscode-inputValidation-errorBackground,rgba(255,82,82,0.12));border-radius:4px;"></div>
       </div>
       <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
         <button class="as-dialog-btn" id="as-auth-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
@@ -755,6 +853,41 @@ if (typeof window !== 'undefined') {
       s.textContent = "@keyframes asAuthSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }";
       document.head.appendChild(s);
     }
+
+    const form = card.querySelector("#as-auth-form");
+    const savedBox = card.querySelector("#as-auth-saved");
+    const remoteSelect = card.querySelector("#as-auth-remote");
+    /** When a login is saved, says so instead of asking for one, until the user wants to change it. */
+    const showRemote = (change = false) => {
+      const saved = change ? undefined : current?.saved;
+      card.querySelector(".as-auth-title").textContent = `${saved ? "Login for" : "Log In to"} ${current?.host || current?.remote || ""}`;
+      card.querySelector("#as-auth-url").textContent = current?.url || "";
+      savedBox.textContent = !saved ? "" : (saved.username ? `Saved login: ${saved.username}. ` : "A login is saved. ")
+        + {
+          session: "It is kept until this window closes.",
+          url: "The token is stored in the remote's address, in .git/config.",
+          git: "Git keeps the token in its credential helper.",
+        }[saved.keptIn];
+      savedBox.style.display = saved ? "block" : "none";
+      form.style.display = saved ? "none" : "flex";
+      card.querySelector("#as-auth-btn-text").textContent = saved ? "Change Token" : "Log In";
+      card.querySelector("#as-auth-cancel").textContent = saved ? "Close" : "Cancel";
+      card.querySelector("#as-auth-error-msg").style.display = "none";
+      if (current?.saved?.username && change) {
+        card.querySelector("#as-auth-token-username").value = current.saved.username;
+        card.querySelector("#as-auth-user-input").value = current.saved.username;
+      }
+    };
+    if (remoteSelect) {
+      const label = remoteSelect.querySelector("span");
+      label.textContent = current.remote;
+      remoteSelect.onclick = () => openOptions(remoteSelect, remotes.map((r) => r.remote), current.remote, (name) => {
+        current = remotes.find((r) => r.remote === name);
+        label.textContent = name;
+        showRemote();
+      });
+    }
+    showRemote();
 
     let currentAuthMode = "token";
     const tabToken = card.querySelector("#as-auth-tab-token");
@@ -793,7 +926,7 @@ if (typeof window !== 'undefined') {
 
     tabToken.onclick = () => {
       currentAuthMode = "token";
-      tabToken.style.borderBottomColor = "var(--vscode-button-background, #3574f0)";
+      tabToken.style.borderBottomColor = "var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #3574f0))";
       tabToken.style.color = "var(--vscode-editor-foreground, #dfe1e5)";
       tabToken.style.fontWeight = "600";
       tabPassword.style.borderBottomColor = "transparent";
@@ -806,7 +939,7 @@ if (typeof window !== 'undefined') {
 
     tabPassword.onclick = () => {
       currentAuthMode = "password";
-      tabPassword.style.borderBottomColor = "var(--vscode-button-background, #3574f0)";
+      tabPassword.style.borderBottomColor = "var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #3574f0))";
       tabPassword.style.color = "var(--vscode-editor-foreground, #dfe1e5)";
       tabPassword.style.fontWeight = "600";
       tabToken.style.borderBottomColor = "transparent";
@@ -827,8 +960,10 @@ if (typeof window !== 'undefined') {
     const closeDialog = () => {
       overlay.remove();
       activeAuthDialog = null;
+      closeAuthDialog = () => {};
       document.removeEventListener("keydown", onKeyDown);
     };
+    closeAuthDialog = closeDialog;
 
     btnCancel.onclick = closeDialog;
     if (dotClose) dotClose.onclick = closeDialog;
@@ -837,6 +972,12 @@ if (typeof window !== 'undefined') {
     };
 
     const submit = () => {
+      if (btnSubmit.disabled) return;
+      if (form.style.display === "none") {
+        showRemote(true);
+        tokenInput.focus();
+        return;
+      }
       errorMsg.style.display = "none";
       let username = "";
       let secret = "";
@@ -869,8 +1010,8 @@ if (typeof window !== 'undefined') {
       btnText.textContent = "Verifying...";
 
       postMessage("saveGitCredentials", {
-        remote,
-        url: rawUrl,
+        remote: current?.remote,
+        url: current?.url,
         authType: currentAuthMode,
         username,
         token: currentAuthMode === "token" ? secret : undefined,
@@ -882,10 +1023,11 @@ if (typeof window !== 'undefined') {
     btnSubmit.onclick = submit;
 
     const onKeyDown = (e) => {
+      e.stopPropagation(); // the page below has its own shortcuts, such as Escape to close it
       if (e.key === "Escape") {
         e.preventDefault();
         closeDialog();
-      } else if (e.key === "Enter") {
+      } else if (e.key === "Enter" && ![btnCancel, dotClose, remoteSelect].includes(e.target)) {
         e.preventDefault();
         submit();
       }

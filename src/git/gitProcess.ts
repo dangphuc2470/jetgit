@@ -1,6 +1,7 @@
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { sessionAuth } from './remoteAuth';
 
 /** Settings that would change output we parse, pinned to git's defaults for our own calls. */
 const PARSE_SAFE_CONFIG = [
@@ -38,14 +39,15 @@ export function runGit(cwd: string, args: string[], options: RunGitOptions = {})
   const command = args[at] === 'diff'
     ? [...args.slice(0, at + 1), '--no-ext-diff', '--no-textconv', ...args.slice(at + 1)]
     : args;
+  const auth = sessionAuth(cwd, args[0]);
   return new Promise((resolve, reject) => {
-    const child = execFile('git', [...PARSE_SAFE_CONFIG, ...command], {
+    const child = execFile('git', [...PARSE_SAFE_CONFIG, ...auth.config, ...command], {
       cwd,
       encoding: 'buffer',
       maxBuffer: options.maxBuffer ?? DEFAULT_MAX_BUFFER,
       timeout: options.timeout && options.timeout > 0 ? options.timeout : undefined,
       signal: options.signal,
-      env: gitEnv(options.env),
+      env: gitEnv({ ...auth.env, ...options.env }),
     }, (err: any, stdout, stderr) => {
       if (!err) {
         resolve(stdout);

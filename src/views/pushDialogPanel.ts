@@ -5,6 +5,7 @@ import { CommitReviewPanel } from './commitReviewPanel';
 import { getNonce } from '../utils/themeTokens';
 import { PushToExtensionMessage, ExtensionToPushMessage } from '../shared/protocol';
 import { getJetGitSettings } from '../utils/settings';
+import { askToSignIn, signIn } from './graphActions/signIn';
 
 export class PushDialogPanel {
   public static currentPanel: PushDialogPanel | undefined;
@@ -160,6 +161,10 @@ export class PushDialogPanel {
         }
         break;
       }
+      case 'saveGitCredentials': {
+        await signIn(this.gitService, this.panel.webview, msg.payload, () => {});
+        break;
+      }
       case 'executePush': {
         const payload = msg.payload;
         try {
@@ -180,6 +185,7 @@ export class PushDialogPanel {
             type: 'pushFailed',
             error: err?.message || String(err),
           });
+          if (await askToSignIn(this.gitService, this.panel.webview, err, () => this.handleMessage(msg), payload.remote)) break;
           vscode.window.showErrorMessage(`Push failed: ${err?.message || err}`);
         }
         break;

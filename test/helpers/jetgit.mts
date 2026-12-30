@@ -135,6 +135,7 @@ export { MergeEditorPanel } from './src/views/mergeEditorPanel';
 export * as conflictResolution from './src/views/graphActions/conflictResolution';
 export { handleCommitAction } from './src/views/graphActions/commitActions';
 export { handleRemoteAction } from './src/views/graphActions/remoteActions';
+export { PushDialogPanel } from './src/views/pushDialogPanel';
 `);
 
 export const web = bundle('web', `

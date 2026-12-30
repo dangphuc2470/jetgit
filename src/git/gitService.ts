@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { LRUCache } from '../cache';
-import { runGit, findRepoRoot, gitDirOf, operationInProgress, type GitOperation, type RunGitOptions } from './gitProcess';
+import { runGit, gitErrorText, findRepoRoot, gitDirOf, operationInProgress, type GitOperation, type RunGitOptions } from './gitProcess';
 import { encodingOf, encodeText, parseNameStatus, type TextEncoding } from './gitParsers';
 import { RebaseHandler } from './rebaseHandler';
+import { authProblem, forgetSession, httpOrigin, keepForSession, loginUrl, sessionUser } from './remoteAuth';
+import type { SavedLogin } from '../shared/protocol';
 
 import {
   Commit,
@@ -350,7 +352,7 @@ export class GitService {
   /**
    * Fetches with a user name and token, and optionally hands them to git's credential helper
    * (keychain, credential manager). They never go into the config or a command line.
-   * Returns whether they were saved.
+   * Returns whether they were saved; if not, they work until the window closes.
    */
   async fetchWithCredentials(
     remote: string, remoteUrl: string, username: string | undefined, secret: string, remember: boolean,
@@ -370,24 +372,76 @@ export class GitService {
       clean.password = '';
       await this.exec(['remote', 'set-url', remote, clean.toString()]);
     }
+    const env = { JETGIT_USER: user, JETGIT_SECRET: secret };
+    const useThisLogin = [
+      '-c', 'http.timeout=15',
+      '-c', 'credential.helper=', // ignore saved ones, they are what failed
+      '-c', 'credential.helper=!f() { test "$1" = get && echo "username=$JETGIT_USER" && echo "password=$JETGIT_SECRET"; }; f',
+    ];
     try {
-      await this.run([
-        '-c', 'http.timeout=15',
-        '-c', 'credential.helper=', // ignore saved ones, they are what failed
-        '-c', 'credential.helper=!f() { test "$1" = get && echo "username=$JETGIT_USER" && echo "password=$JETGIT_SECRET"; }; f',
-        'fetch', remote, '--prune',
-      ], { env: { JETGIT_USER: user, JETGIT_SECRET: secret } });
+      await this.run([...useThisLogin, 'fetch', remote, '--prune'], { env });
     } catch (err) {
       if (hadSecret) await this.exec(['remote', 'set-url', remote, storedUrl]);
       throw err;
     }
-    if (!remember) return false;
-    url.username = '';
-    url.password = '';
-    const helper = await this.exec(['config', '--get-urlmatch', 'credential.helper', url.toString()]).catch(() => '');
-    if (!helper.trim()) return false;
-    await this.run(['credential', 'approve'], { input: `url=${url}\nusername=${user}\npassword=${secret}\n\n` });
+    const clean = loginUrl(remoteUrl)!;
+    const helper = remember
+      ? await this.exec(['config', '--get-urlmatch', 'credential.helper', clean]).catch(() => '')
+      : '';
+    if (!helper.trim()) {
+      // Otherwise the push or pull that asked for the login could still not use it
+      keepForSession(this.cwd, clean, user, secret);
+      return false;
+    }
+    forgetSession(this.cwd, clean);
+
+    // Git keeps one login per host. When another remote on this host refuses this one, they are
+    // separate servers (example.com/gitlab and example.com/gitlab-os): give each its own login.
+    const refusing = (await Promise.all((await this.getRemotes()).map(async name => {
+      const other = loginUrl(await this.getRemoteUrl(name));
+      if (!other || other === clean || httpOrigin(other) !== url.origin) return null;
+      const refused = await this.run([...useThisLogin, 'ls-remote', '--heads', other, 'HEAD'], { env, timeout: 10000 })
+        .then(() => false, err => authProblem(gitErrorText(err)) === 'refused');
+      return refused ? other : null;
+    }))).filter((other): other is string => other !== null);
+    if (refusing.length > 0) {
+      const separate = (address: string) => this.exec(['config', '--local', `credential.${address}.useHttpPath`, 'true']);
+      for (const other of new Set(refusing)) {
+        const login = await this.lookUpLogin(other); // before git starts looking elsewhere for it
+        await separate(other);
+        if (login) await this.saveLogin(other, login.user, login.secret);
+      }
+      await separate(clean);
+    }
+    await this.saveLogin(clean, user, secret);
     return true;
+  }
+
+  private async saveLogin(url: string, user: string, secret: string): Promise<void> {
+    await this.run(['credential', 'approve'], { input: `url=${url}\nusername=${user}\npassword=${secret}\n\n` });
+  }
+
+  /** What git would log in with, without ever asking. */
+  private async lookUpLogin(url: string): Promise<{ user: string; secret: string } | undefined> {
+    const answer = await this.run(['-c', 'core.askPass=', 'credential', 'fill'], {
+      input: `url=${url}\n\n`,
+      timeout: 5000,
+      env: { GIT_ASKPASS: '', SSH_ASKPASS: '', GCM_INTERACTIVE: 'never' },
+    }).catch(() => '');
+    const secret = answer.match(/^password=(.+)$/m)?.[1];
+    return secret ? { user: answer.match(/^username=(.*)$/m)?.[1] ?? '', secret } : undefined;
+  }
+
+  /** The user git would log in to a remote as without asking. The secret is never returned. */
+  async savedLogin(remote: string): Promise<SavedLogin | undefined> {
+    const url = await this.getRemoteUrl(remote);
+    const clean = loginUrl(url);
+    if (!clean) return undefined;
+    const current = sessionUser(this.cwd, clean);
+    if (new URL(url).password) return { username: decodeURIComponent(new URL(url).username), keptIn: 'url' }; // git tries this first
+    if (current) return { username: current, keptIn: 'session' };
+    const login = await this.lookUpLogin(url);
+    return login && { username: login.user, keptIn: 'git' };
   }
 
   async getTags(): Promise<TagInfo[]> {
@@ -522,16 +576,14 @@ export class GitService {
     successful: string[];
     failed: string[];
     skipped: string[];
-    needsAuth: { remote: string; url: string; host: string }[];
+    needsAuth: { remote: string; error: any }[];
   }> {
     const remotes = await this.getRemotes();
     if (!remotes || remotes.length === 0) {
       return { successful: [], failed: [], skipped: [], needsAuth: [] };
     }
 
-    const needsAuth: { remote: string; url: string; host: string }[] = [];
-    const isAuthError = (msg: string) =>
-      /terminal prompts disabled|could not read Username|Authentication failed|HTTP 401|Access denied|not authorized/i.test(msg);
+    const needsAuth: { remote: string; error: any }[] = [];
 
     if (remotes.length === 1) {
       const r = remotes[0];
@@ -546,11 +598,8 @@ export class GitService {
       } catch (err: any) {
         if (err?.name === 'AbortError' || signal?.aborted) throw err;
         const msg = err?.message || '';
-        if (isAuthError(msg)) {
-          const url = await this.getRemoteUrl(r);
-          let host = r;
-          try { if (url) host = new URL(url).host; } catch {}
-          needsAuth.push({ remote: r, url, host });
+        if (authProblem(msg)) {
+          needsAuth.push({ remote: r, error: err });
         }
         return { successful: [], failed: [r], skipped: [], needsAuth };
       }
@@ -605,11 +654,8 @@ export class GitService {
       } catch (err: any) {
         if (err?.name === 'AbortError' || signal?.aborted) throw err;
         const msg = err?.message || '';
-        if (isAuthError(msg)) {
-          const url = await this.getRemoteUrl(item.remote);
-          let host = item.remote;
-          try { if (url) host = new URL(url).host; } catch {}
-          needsAuth.push({ remote: item.remote, url, host });
+        if (authProblem(msg)) {
+          needsAuth.push({ remote: item.remote, error: err });
         }
         failed.push(item.remote);
       }
@@ -625,7 +671,7 @@ export class GitService {
     successful: string[];
     failed: string[];
     skipped: string[];
-    needsAuth: { remote: string; url: string; host: string }[];
+    needsAuth: { remote: string; error: any }[];
   }> {
     return this.smartFetchAll(onRemoteSuccess, undefined, signal);
   }

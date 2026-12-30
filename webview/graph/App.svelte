@@ -11,8 +11,7 @@
     onMessage,
     openPushDialog,
     activePushDialog,
-    openGitAuthDialog,
-    activeAuthDialog,
+    handleAuthMessage,
     openCreateBranchDialog,
     openCheckoutBranchDialog
   } from "$shared/vscodeApi";
@@ -284,6 +283,7 @@
     window.addEventListener("blur", blurHandler);
 
     unsubscribe = onMessage((msg: any) => {
+      if (handleAuthMessage(msg)) return;
       switch (msg.type) {
         case "settingsUpdate": {
           applyPanelFontSize(msg.payload?.fontSize);
@@ -322,38 +322,12 @@
           }
           break;
         }
-        case "showAuthDialog": {
-          openGitAuthDialog(msg.payload);
-          break;
-        }
         case "openCreateBranchDialog": {
           openCreateBranchDialog(msg.payload?.startPoint);
           break;
         }
         case "openCheckoutBranchDialog": {
           openCheckoutBranchDialog(msg.payload?.remoteRef, msg.payload?.defaultName);
-          break;
-        }
-        case "authSuccess": {
-          if (activeAuthDialog) {
-            activeAuthDialog.remove();
-          }
-          break;
-        }
-        case "authError": {
-          if (activeAuthDialog) {
-            const errEl = activeAuthDialog.querySelector("#as-auth-error-msg") as HTMLElement;
-            const submitBtn = activeAuthDialog.querySelector("#as-auth-submit") as HTMLButtonElement;
-            const spinner = activeAuthDialog.querySelector("#as-auth-spinner") as HTMLElement;
-            const btnText = activeAuthDialog.querySelector("#as-auth-btn-text") as HTMLElement;
-            if (errEl) {
-              errEl.style.display = "block";
-              errEl.textContent = msg.payload?.error || "Authentication failed. Please verify credentials.";
-            }
-            if (submitBtn) submitBtn.disabled = false;
-            if (spinner) spinner.style.display = "none";
-            if (btnText) btnText.textContent = "Log In";
-          }
           break;
         }
         case "commits": {

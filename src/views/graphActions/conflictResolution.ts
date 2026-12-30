@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { GitService } from '../../git/gitService';
 import { operationInProgress } from '../../git/gitProcess';
+import { authProblem } from '../../git/remoteAuth';
 import { taskManager } from '../../services/taskManager';
 
 import {
@@ -76,6 +77,8 @@ export async function withSmartStashOnConflict(
     return true;
   } catch (err: any) {
     const rawError = `${err?.message || ''}\n${err?.stdout || ''}\n${err?.stderr || ''}`.trim() || String(err);
+    // Nothing was changed yet: the caller asks the user to log in
+    if (authProblem(rawError)) throw err;
     const conflictInfo = await gitService.getConflictInfo().catch(() => null);
     const hasActiveConflicts = Boolean(conflictInfo && conflictInfo.hasConflicts && conflictInfo.conflicts.length > 0);
 
@@ -582,7 +585,8 @@ export async function handleRevertWithConflictResolution(
 export async function handlePullWithConflictResolution(
   gitService: GitService,
   branch: string,
-  onSuccess: () => void
+  onSuccess: () => void,
+  needsSignIn: (err: any) => Promise<boolean> = async () => false
 ): Promise<void> {
   try {
     await taskManager.runTask(
@@ -607,7 +611,7 @@ export async function handlePullWithConflictResolution(
       { cancellable: true }
     );
   } catch (err: any) {
-    if (err?.name !== 'AbortError' && err?.name !== 'HandledTaskError') {
+    if (err?.name !== 'AbortError' && err?.name !== 'HandledTaskError' && !(await needsSignIn(err))) {
       taskManager.notifyError(`Failed to update '${branch}'`, err.message);
     }
   }
@@ -617,7 +621,8 @@ export async function handlePullIntoWithMode(
   gitService: GitService,
   sourceBranch: string,
   mode: 'rebase' | 'merge',
-  onSuccess: () => void
+  onSuccess: () => void,
+  needsSignIn: (err: any) => Promise<boolean> = async () => false
 ): Promise<void> {
   const modeLabel = mode === 'rebase' ? 'Rebase' : 'Merge';
   try {
@@ -666,7 +671,7 @@ export async function handlePullIntoWithMode(
       { cancellable: true }
     );
   } catch (err: any) {
-    if (err?.name !== 'AbortError' && err?.name !== 'HandledTaskError') {
+    if (err?.name !== 'AbortError' && err?.name !== 'HandledTaskError' && !(await needsSignIn(err))) {
       taskManager.notifyError(`Pull using ${modeLabel} failed`, err.message);
     }
   }

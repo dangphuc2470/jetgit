@@ -7,6 +7,7 @@ import {
 } from './conflictResolution';
 import { isPushRejectedError } from '../../git/conflictUtils';
 import { taskManager } from '../../services/taskManager';
+import { askToSignIn, cancelSignIn, openSignIn, signIn } from './signIn';
 
 export async function handleRemoteAction(
   type: string,
@@ -14,25 +15,28 @@ export async function handleRemoteAction(
   host: GraphActionHost
 ): Promise<boolean> {
   const { gitService } = host;
+  /** Lets the user log in and does the same action again; false when the login was not the problem. */
+  const needsSignIn = (err: any, remote?: string) =>
+    askToSignIn(gitService, host.view?.webview, err, () => handleRemoteAction(type, payload, host), remote);
 
   switch (type) {
     case 'pull': {
       const branch = payload as string;
-      await handlePullWithConflictResolution(gitService, branch, () => host.loadInitialData());
+      await handlePullWithConflictResolution(gitService, branch, () => host.loadInitialData(), needsSignIn);
       return true;
     }
 
     case 'pullIntoUsingRebase': {
       const { branch } = (payload || {}) as { branch?: string };
       if (!branch) return true;
-      await handlePullIntoWithMode(gitService, branch, 'rebase', () => host.loadInitialData());
+      await handlePullIntoWithMode(gitService, branch, 'rebase', () => host.loadInitialData(), needsSignIn);
       return true;
     }
 
     case 'pullIntoUsingMerge': {
       const { branch } = (payload || {}) as { branch?: string };
       if (!branch) return true;
-      await handlePullIntoWithMode(gitService, branch, 'merge', () => host.loadInitialData());
+      await handlePullIntoWithMode(gitService, branch, 'merge', () => host.loadInitialData(), needsSignIn);
       return true;
     }
 
@@ -54,20 +58,8 @@ export async function handleRemoteAction(
             );
 
             if (result.needsAuth && result.needsAuth.length > 0) {
-              const target = result.needsAuth[0];
-              let defaultUser = '';
-              try {
-                defaultUser = (await gitService.exec(['config', 'user.name'])).trim();
-              } catch {}
-              host.view?.webview.postMessage({
-                type: 'showAuthDialog',
-                payload: {
-                  remote: target.remote,
-                  url: target.url,
-                  host: target.host,
-                  defaultUsername: defaultUser,
-                },
-              });
+              const { remote, error } = result.needsAuth[0];
+              await askToSignIn(gitService, host.view?.webview, error, undefined, remote);
             }
 
             if (result.successful.length > 0) {
@@ -111,7 +103,7 @@ export async function handleRemoteAction(
           { cancellable: true }
         );
       } catch (err: any) {
-        if (err?.name !== 'AbortError') {
+        if (err?.name !== 'AbortError' && !(await needsSignIn(err, remote))) {
           taskManager.notifyError(`Failed to fetch '${remote}'`, err.message);
         }
       } finally {
@@ -137,7 +129,7 @@ export async function handleRemoteAction(
           { cancellable: true }
         );
       } catch (err: any) {
-        if (err?.name !== 'AbortError') {
+        if (err?.name !== 'AbortError' && !(await needsSignIn(err, remoteName))) {
           taskManager.notifyError(`Failed to fetch branch '${branch}'`, err.message);
         }
       } finally {
@@ -148,64 +140,17 @@ export async function handleRemoteAction(
 
     case 'openAuthDialog': {
       const { remote } = (payload || {}) as { remote?: string };
-      const remotes = await gitService.getRemotes();
-      const targetRemote = remote || (remotes.includes('apistudio-os') ? 'apistudio-os' : (remotes[0] || 'origin'));
-      const url = await gitService.getRemoteUrl(targetRemote);
-      let hostName = targetRemote;
-      try {
-        if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
-          hostName = new URL(url).host;
-        }
-      } catch {}
-      let defaultUser = '';
-      try {
-        defaultUser = (await gitService.exec(['config', 'user.name'])).trim();
-      } catch {}
-      host.view?.webview.postMessage({
-        type: 'showAuthDialog',
-        payload: {
-          remote: targetRemote,
-          url,
-          host: hostName,
-          defaultUsername: defaultUser,
-        },
-      });
+      await openSignIn(gitService, host.view?.webview, remote);
+      return true;
+    }
+
+    case 'cancelSignIn': {
+      cancelSignIn(host.view?.webview);
       return true;
     }
 
     case 'saveGitCredentials': {
-      const { remote, url, authType, username, token, password, remember } = payload || {};
-      try {
-        const secret = authType === 'token' ? token : password;
-        if (!secret) {
-          throw new Error('Access token or password cannot be empty');
-        }
-        let targetUrl = url || await gitService.getRemoteUrl(remote);
-        if (!targetUrl) {
-          throw new Error(`Could not find URL for remote '${remote}'`);
-        }
-        if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
-          const parsed = new URL(targetUrl);
-          if (username) {
-            parsed.username = encodeURIComponent(username);
-          }
-          parsed.password = encodeURIComponent(secret);
-          targetUrl = parsed.toString();
-        }
-        if (remember) {
-          await gitService.exec(['remote', 'set-url', remote, targetUrl]);
-        }
-        // Test fetch immediately
-        await gitService.exec(['-c', 'http.timeout=15', 'fetch', remote, '--prune']);
-        host.view?.webview.postMessage({ type: 'authSuccess', payload: { remote } });
-        taskManager.notifyInfo(`Authenticated and fetched '${remote}' successfully.`);
-        host.loadInitialData();
-      } catch (err: any) {
-        host.view?.webview.postMessage({
-          type: 'authError',
-          payload: { remote, error: err.message || 'Authentication failed' },
-        });
-      }
+      await signIn(gitService, host.view?.webview, payload, () => host.loadInitialData());
       return true;
     }
 
@@ -232,6 +177,7 @@ export async function handleRemoteAction(
         );
       } catch (err: any) {
         if (err?.name === 'AbortError') return true;
+        if (await needsSignIn(err, remote)) return true;
         const rawErr = String(err?.message || err);
         if (isPushRejectedError(rawErr)) {
           host.view?.webview.postMessage({ type: 'pushError', payload: { error: err.message } });
@@ -245,7 +191,7 @@ export async function handleRemoteAction(
             await taskManager.runTask(
               `Pulling changes with rebase...`,
               async (signal) => {
-                await withSmartStashOnConflict(
+                const succeeded = await withSmartStashOnConflict(
                   gitService,
                   'Rebase',
                   currentBranch,
@@ -254,15 +200,18 @@ export async function handleRemoteAction(
                   },
                   () => host.loadInitialData()
                 );
+                if (!succeeded) {
+                  throw new Error(`Pull with rebase failed.`);
+                }
                 return `Pulled remote changes with rebase. You can now push your commits.`;
               },
               { cancellable: true }
-            );
+            ).catch(() => {});
           } else if (choice === 'Pull (Merge)') {
             await taskManager.runTask(
               `Pulling changes with merge...`,
               async (signal) => {
-                await withSmartStashOnConflict(
+                const succeeded = await withSmartStashOnConflict(
                   gitService,
                   'Merge',
                   currentBranch,
@@ -271,10 +220,13 @@ export async function handleRemoteAction(
                   },
                   () => host.loadInitialData()
                 );
+                if (!succeeded) {
+                  throw new Error(`Pull with merge failed.`);
+                }
                 return `Merged remote changes into local branch. You can now push your commits.`;
               },
               { cancellable: true }
-            );
+            ).catch(() => {});
           }
           return true;
         }
@@ -292,15 +244,15 @@ export async function handleRemoteAction(
           `Pushing up to ${shortHash}...`,
           async (signal) => {
             const currentBranch = await gitService.getCurrentBranch();
-            const remote = await gitService.getDefaultRemote(currentBranch);
-            await gitService.exec(['push', remote, `${hash}:refs/heads/${currentBranch}`], undefined, undefined, undefined, signal);
+            const target = await gitService.getPushTarget(currentBranch);
+            await gitService.exec(['push', target.remote, `${hash}:refs/heads/${target.branch}`], undefined, undefined, undefined, signal);
             host.loadInitialData();
-            return `Pushed up to ${shortHash} on ${currentBranch}.`;
+            return `Pushed up to ${shortHash} on ${target.remote}/${target.branch}.`;
           },
           { cancellable: true }
         );
       } catch (err: any) {
-        if (err?.name !== 'AbortError') {
+        if (err?.name !== 'AbortError' && !(await needsSignIn(err))) {
           taskManager.notifyError('Push failed', err.message);
         }
       }

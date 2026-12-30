@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { BranchInfo, TagInfo, PushInfo } from '../gitTypes';
+import { getCommitFiles } from './commitOperations';
 
 export interface BranchExecContext {
   cwd: string;
@@ -13,11 +14,12 @@ export interface BranchExecContext {
 export async function getBranches(ctx: BranchExecContext): Promise<BranchInfo[]> {
   const localOutput = await ctx.exec([
     'branch', '--format',
-    '%(HEAD)%(refname:short)\t%(objectname:short)\t%(upstream:short)\t%(upstream:track,nobracket)',
+    // Not `:short`, which turns into heads/name when a tag has the same name
+    '%(HEAD)%(refname:lstrip=2)\t%(objectname:short)\t%(upstream:lstrip=2)\t%(upstream:track,nobracket)',
   ]);
   const remoteOutput = await ctx.exec([
     'branch', '-r', '--format',
-    '%(refname:short)\t%(objectname:short)',
+    '%(refname:lstrip=2)\t%(objectname:short)',
   ]);
 
   const branches: BranchInfo[] = [];
@@ -86,9 +88,8 @@ export async function getTags(ctx: BranchExecContext): Promise<TagInfo[]> {
 }
 
 export async function getCurrentBranch(ctx: BranchExecContext): Promise<string> {
-  const output = await ctx.exec(['rev-parse', '--abbrev-ref', 'HEAD']);
-  const branch = output.trim();
-  if (branch === 'HEAD') {
+  const ref = await ctx.exec(['symbolic-ref', '--quiet', 'HEAD']).catch(() => '');
+  if (!ref.trim()) {
     try {
       const desc = await ctx.exec(['describe', '--tags', '--exact-match', 'HEAD']);
       return `HEAD (detached at ${desc.trim()})`;
@@ -97,7 +98,17 @@ export async function getCurrentBranch(ctx: BranchExecContext): Promise<string> 
       return `HEAD (detached at ${hash.trim()})`;
     }
   }
-  return branch;
+  return ref.trim().replace(/^refs\/heads\//, '');
+}
+
+const isDetached = (branch: string) => branch === 'HEAD' || branch.startsWith('HEAD (detached');
+
+/** The remote and branch that `branch` is pushed to: its upstream if it has one. */
+export async function getPushTarget(ctx: BranchExecContext, branch: string): Promise<{ remote: string; branch: string }> {
+  const remote = await getDefaultRemote(ctx, branch);
+  const config = (key: string) => ctx.exec(['config', `branch.${branch}.${key}`]).then(v => v.trim(), () => '');
+  const merge = (await config('remote')) === remote ? await config('merge') : '';
+  return { remote, branch: merge.replace(/^refs\/heads\//, '') || branch };
 }
 
 export interface CheckoutOptions {
@@ -195,7 +206,7 @@ export async function getDefaultRemote(ctx: BranchExecContext, branch?: string):
     if (curBranch) {
       try {
         const r = await ctx.exec(['config', `branch.${curBranch}.remote`]);
-        if (r.trim()) return r.trim();
+        if (r.trim() && r.trim() !== '.') return r.trim(); // '.': tracks a local branch
       } catch {}
     }
     const remotes = await getRemotes(ctx);
@@ -218,7 +229,12 @@ export async function getRemoteUrl(ctx: BranchExecContext): Promise<string> {
 export async function pull(ctx: BranchExecContext, branch?: string, signal?: AbortSignal): Promise<string> {
   const curBranch = await ctx.getCurrentBranch();
   if (!branch || branch === curBranch) {
-    return ctx.exec(['pull'], undefined, undefined, undefined, signal);
+    // Git refuses to pull diverged branches until one of these is set; IntelliJ merges by default
+    let isConfigured = false;
+    for (const key of [`branch.${curBranch}.rebase`, 'pull.rebase', 'pull.ff']) {
+      isConfigured ||= Boolean((await ctx.exec(['config', key]).catch(() => '')).trim());
+    }
+    return ctx.exec(isConfigured ? ['pull'] : ['pull', '--no-rebase'], undefined, undefined, undefined, signal);
   }
 
   try {
@@ -231,7 +247,7 @@ export async function pull(ctx: BranchExecContext, branch?: string, signal?: Abo
 
     const branchCheck = await ctx.exec(['branch', '--list', targetBranch], undefined, undefined, undefined, signal);
     if (branchCheck.trim()) {
-      const out = await ctx.exec(['fetch', remote, `${targetBranch}:${targetBranch}`], undefined, undefined, undefined, signal);
+      const out = await ctx.exec(['fetch', remote, `refs/heads/${(await getPushTarget(ctx, targetBranch)).branch}:refs/heads/${targetBranch}`], undefined, undefined, undefined, signal);
       return out || `Updated branch '${targetBranch}' successfully.`;
     } else {
       const out = await ctx.exec(['fetch', remote, targetBranch], undefined, undefined, undefined, signal);
@@ -246,25 +262,33 @@ export async function pull(ctx: BranchExecContext, branch?: string, signal?: Abo
 }
 
 export async function getPushInfo(ctx: BranchExecContext, targetBranch?: string): Promise<PushInfo> {
-  const currentBranch = targetBranch || await ctx.getCurrentBranch();
-  const remote = await getDefaultRemote(ctx, currentBranch);
-  const remoteBranch = currentBranch;
+  const branch = targetBranch || await ctx.getCurrentBranch();
+  const detached = isDetached(branch);
+  const currentBranch = detached ? 'HEAD' : branch;
+  const target = detached
+    ? {
+        remote: await getDefaultRemote(ctx),
+        branch: `detached-${(await ctx.exec(['rev-parse', '--short', 'HEAD'])).trim()}`,
+      }
+    : await getPushTarget(ctx, branch);
+  const { remote, branch: remoteBranch } = target;
   const repoRoot = await ctx.getRepoRoot().catch(() => ctx.cwd);
   const repoName = path.basename(repoRoot);
 
   let isNew = true;
   try {
-    await ctx.exec(['rev-parse', '--verify', `refs/remotes/${remote}/${currentBranch}`]);
+    await ctx.exec(['rev-parse', '--verify', `refs/remotes/${remote}/${remoteBranch}`]);
     isNew = false;
   } catch {
     isNew = true;
   }
 
+  const source = await branchRef(ctx, currentBranch);
   let logArgs: string[] = [];
   if (!isNew) {
-    logArgs = ['log', `${remote}/${currentBranch}..${currentBranch}`, '--format=%H%x00%h%x00%an%x00%ad%x00%s'];
+    logArgs = ['log', `refs/remotes/${remote}/${remoteBranch}..${source}`, '--format=%H%x00%h%x00%an%x00%ad%x00%s'];
   } else {
-    logArgs = ['log', currentBranch, `--not`, `--remotes=${remote}`, '--format=%H%x00%h%x00%an%x00%ad%x00%s'];
+    logArgs = ['log', source, `--not`, `--remotes=${remote}`, '--format=%H%x00%h%x00%an%x00%ad%x00%s'];
   }
 
   let rawLog = '';
@@ -287,23 +311,15 @@ export async function getPushInfo(ctx: BranchExecContext, targetBranch?: string)
 
     let commitFiles: Array<{ status: string; path: string; name: string; dir: string }> = [];
     try {
-      const diffOut = await ctx.exec(['diff-tree', '--no-commit-id', '--name-status', '-r', hash]);
-      commitFiles = diffOut.split('\n').filter(l => l.trim()).map(dl => {
-        const tokens = dl.trim().split(/\s+/);
-        const status = tokens[0] || 'M';
-        const p = tokens.length > 2 ? tokens[2] : (tokens[1] || '');
-        const dir = path.dirname(p) === '.' ? '' : path.dirname(p);
-        const fObj = {
-          status: status.charAt(0),
-          path: p,
-          name: path.basename(p),
-          dir,
-        };
-        if (!fileMap.has(p)) {
-          fileMap.set(p, fObj);
-        }
-        return fObj;
-      });
+      commitFiles = (await getCommitFiles(ctx, hash)).map(({ status, path: p }) => ({
+        status,
+        path: p,
+        name: path.basename(p),
+        dir: path.dirname(p) === '.' ? '' : path.dirname(p),
+      }));
+      for (const f of commitFiles) {
+        if (!fileMap.has(f.path)) fileMap.set(f.path, f);
+      }
     } catch {}
 
     commits.push({
@@ -331,6 +347,12 @@ export async function getPushInfo(ctx: BranchExecContext, targetBranch?: string)
   };
 }
 
+/** The full name of a local branch, so that a tag with the same name is not meant instead. */
+async function branchRef(ctx: BranchExecContext, name: string): Promise<string> {
+  const ref = `refs/heads/${name}`;
+  return ctx.exec(['show-ref', '--verify', '--quiet', ref]).then(() => ref, () => name);
+}
+
 export async function push(
   ctx: BranchExecContext,
   branch?: string,
@@ -347,21 +369,18 @@ export async function push(
   if (force) args.push('--force-with-lease');
   if (tags) args.push('--tags');
 
-  let hasUpstream = false;
-  try {
-    const upstream = await ctx.exec(['rev-parse', '--abbrev-ref', `${curBranch}@{u}`], undefined, undefined, undefined, signal);
-    if (upstream.trim()) hasUpstream = true;
-  } catch {}
-
-  const remoteRef = targetBranch && targetBranch.trim() ? targetBranch.trim() : curBranch;
-  const isCustomTarget = remoteRef !== curBranch;
-  const refspec = isCustomTarget ? `${curBranch}:${remoteRef}` : curBranch;
-
-  if (setUpstream || !hasUpstream || isCustomTarget) {
-    args.push('-u', remote, refspec);
-  } else {
-    args.push(remote, refspec);
+  const detached = isDetached(curBranch);
+  const remoteBranch = targetBranch?.trim() || curBranch;
+  if (detached && isDetached(remoteBranch)) {
+    throw new Error('HEAD is detached. Choose the name of the remote branch to push to.');
   }
+  const source = detached ? 'HEAD' : await branchRef(ctx, curBranch);
+  const hasUpstream = await ctx
+    .exec(['rev-parse', '--abbrev-ref', `${curBranch}@{u}`], undefined, undefined, undefined, signal)
+    .then(out => Boolean(out.trim()), () => false);
+
+  if (!detached && (setUpstream || !hasUpstream || remoteBranch !== curBranch)) args.push('-u');
+  args.push(remote, `${source}:refs/heads/${remoteBranch}`);
 
   return ctx.exec(args, undefined, undefined, undefined, signal);
 }

@@ -1,6 +1,15 @@
 import { escapeHtml } from '../shared/escape';
-import { LINE_HEIGHT, state, runtime } from './state';
-import { mapLeftToRight, mapRightToLeft } from './diffParser';
+import { state, runtime } from './state';
+import type { DiffBlock } from './types';
+
+/** The unified viewer has one pane, which then stands for both sides. */
+function findPanes(): { leftPane: HTMLElement | null; rightPane: HTMLElement | null } {
+  const unified = document.querySelector<HTMLElement>('.unified-pane');
+  return {
+    leftPane: unified ?? document.querySelector<HTMLElement>('.editor-pane.left-pane'),
+    rightPane: unified ?? document.querySelector<HTMLElement>('.editor-pane.right-pane'),
+  };
+}
 
 let pendingNextFile = false;
 let pendingPrevFile = false;
@@ -138,22 +147,17 @@ export function smoothScrollBoth(
 }
 
 export function jumpToBlock(index: number, smooth = false): void {
-  if (!state.blocks || state.blocks.length === 0) return;
-  if (index < 0) index = state.blocks.length - 1;
-  if (index >= state.blocks.length) index = 0;
+  const blocks = runtime.getBlocks();
+  if (blocks.length === 0) return;
+  if (index < 0) index = blocks.length - 1;
+  if (index >= blocks.length) index = 0;
   state.currentDiffIndex = index;
 
-  const b = state.blocks[index];
-  if (!b) return;
+  const b = blocks[index];
 
-  const leftPane = document.querySelector('.editor-pane.left-pane') as HTMLElement | null;
-  const rightPane = document.querySelector('.editor-pane.right-pane') as HTMLElement | null;
-  if (!leftPane || !rightPane) return;
-
-  const vStart = (b as any).visualStart || (b.isRightEmpty ? b.leftStart : b.rightStart);
-  const targetY = Math.max(0, (vStart - 1) * LINE_HEIGHT - 60);
-  const targetLeft = targetY;
-  const targetRight = targetY;
+  const { leftPane, rightPane } = findPanes();
+  if (!leftPane || !rightPane || !runtime.scrollTargets) return;
+  const { left: targetLeft, right: targetRight } = runtime.scrollTargets(b);
 
   if (smooth) {
     smoothScrollBoth(leftPane, rightPane, targetLeft, targetRight, 240, () => {
@@ -177,17 +181,18 @@ export function jumpToBlock(index: number, smooth = false): void {
 }
 
 export function jumpFirstOrLastDiff(direction: number): void {
-  if (!state.blocks || state.blocks.length === 0) return;
-  const targetIdx = direction > 0 ? 0 : state.blocks.length - 1;
+  const blocks = runtime.getBlocks();
+  if (blocks.length === 0) return;
+  const targetIdx = direction > 0 ? 0 : blocks.length - 1;
   hideDiffNavigationHint();
   jumpToBlock(targetIdx, true);
   window.focus();
-  const rightPane = document.querySelector('.editor-pane.right-pane') as HTMLElement | null;
-  if (rightPane) rightPane.focus();
+  findPanes().rightPane?.focus();
 }
 
 export function jumpDiff(direction: number, vscode: any): void {
-  if (!state.blocks || state.blocks.length === 0) {
+  const blocks = runtime.getBlocks();
+  if (blocks.length === 0) {
     if (direction > 0 && state.currentFileIndex < state.filesList.length - 1) {
       if (pendingNextFile) {
         hideDiffNavigationHint();
@@ -202,22 +207,19 @@ export function jumpDiff(direction: number, vscode: any): void {
     return;
   }
 
-  const rightPane = document.querySelector('.editor-pane.right-pane') as HTMLElement | null;
+  const { rightPane } = findPanes();
   const currentScroll = rightPane ? rightPane.scrollTop : 0;
 
-  const getBlockY = (b: any): number => {
-    const vStart = b.visualStart || (b.isRightEmpty ? b.leftStart : b.rightStart);
-    return (vStart - 1) * LINE_HEIGHT;
-  };
+  const targetOf = (block: DiffBlock) => runtime.scrollTargets?.(block).right ?? 0;
 
   // Re-anchor currentDiffIndex if user manually scrolled significantly away
-  if (state.currentDiffIndex >= 0 && state.currentDiffIndex < state.blocks.length) {
-    const curBlockY = getBlockY(state.blocks[state.currentDiffIndex]);
-    if (Math.abs(currentScroll - (curBlockY - 60)) > 250) {
+  if (state.currentDiffIndex >= 0 && state.currentDiffIndex < blocks.length) {
+    const target = targetOf(blocks[state.currentDiffIndex]);
+    if (Math.abs(currentScroll - target) > 250) {
       let nearestIdx = 0;
       let minDist = Infinity;
-      state.blocks.forEach((b, idx) => {
-        const dist = Math.abs(getBlockY(b) - currentScroll - 60);
+      blocks.forEach((b, idx) => {
+        const dist = Math.abs(targetOf(b) - currentScroll);
         if (dist < minDist) {
           minDist = dist;
           nearestIdx = idx;
@@ -231,7 +233,7 @@ export function jumpDiff(direction: number, vscode: any): void {
 
   if (direction > 0) {
     const nextIdx = state.currentDiffIndex + 1;
-    if (nextIdx < state.blocks.length) {
+    if (nextIdx < blocks.length) {
       hideDiffNavigationHint();
       jumpToBlock(nextIdx, true);
     } else {

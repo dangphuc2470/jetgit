@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
 import { GitService } from '../../git/gitService';
+import { operationInProgress } from '../../git/gitProcess';
+import { authProblem } from '../../git/remoteAuth';
 import { taskManager } from '../../services/taskManager';
 
 import {
@@ -24,22 +26,64 @@ export {
   isBranchAlreadyExistsError,
 };
 
+/** Continues a stopped rebase, cherry-pick or revert and tells the user where it stands. */
+export async function continueOperation(gitService: GitService): Promise<void> {
+  try {
+    const { operation, success, error } = await gitService.continueOperation();
+    const name = operation === 'cherry-pick' ? 'Cherry-pick' : operation === 'revert' ? 'Revert' : 'Rebase';
+    if (success) {
+      vscode.window.showInformationMessage(`${name} completed successfully.`);
+    } else if (error === 'conflict') {
+      vscode.window.showWarningMessage(`${name} has conflicts to resolve before it can continue.`);
+      await vscode.commands.executeCommand('jetgit.resolveConflicts');
+    } else if (error === 'stopped') {
+      showRebaseStopped(gitService);
+    } else {
+      vscode.window.showErrorMessage(`Continue failed: ${error}`);
+    }
+  } catch (err: any) {
+    vscode.window.showErrorMessage(`Continue failed: ${err?.message || err}`);
+  }
+  vscode.commands.executeCommand('jetgit.refreshGraph');
+}
+
+export function showRebaseStopped(gitService: GitService): void {
+  vscode.window.showInformationMessage(
+    'Rebase stopped at a commit to edit. Change and stage what you need, then continue.',
+    'Continue Rebase',
+  ).then(choice => {
+    if (choice === 'Continue Rebase') return continueOperation(gitService);
+  });
+}
+
+class HandledTaskError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HandledTaskError';
+  }
+}
+
 export async function withSmartStashOnConflict(
   gitService: GitService,
   actionLabel: SmartActionLabel,
   targetRef: string,
   runAction: () => Promise<void>,
   onSuccess: () => void
-): Promise<void> {
+): Promise<boolean> {
+  const wasInProgress = operationInProgress(gitService.getCwd()) !== null;
   try {
     await runAction();
     onSuccess();
+    return true;
   } catch (err: any) {
     const rawError = `${err?.message || ''}\n${err?.stdout || ''}\n${err?.stderr || ''}`.trim() || String(err);
+    // Nothing was changed yet: the caller asks the user to log in
+    if (authProblem(rawError)) throw err;
     const conflictInfo = await gitService.getConflictInfo().catch(() => null);
     const hasActiveConflicts = Boolean(conflictInfo && conflictInfo.hasConflicts && conflictInfo.conflicts.length > 0);
 
-    const inProgress = detectInProgressOperation(rawError);
+    // Git gives the same hints when this action itself stops at a conflict
+    const inProgress = wasInProgress ? detectInProgressOperation(rawError) : null;
     if (inProgress) {
       const choice = await vscode.window.showErrorMessage(
         `Cannot ${actionLabel.toLowerCase()}: A ${inProgress.title} operation is currently in progress.`,
@@ -59,7 +103,7 @@ export async function withSmartStashOnConflict(
           vscode.window.showErrorMessage(`Failed to abort ${inProgress.title}: ${abortErr.message}`);
         }
       }
-      return;
+      return false;
     }
 
     if (isIndexLockError(rawError)) {
@@ -76,7 +120,7 @@ export async function withSmartStashOnConflict(
           vscode.window.showErrorMessage('Could not remove .git/index.lock. Please check if another Git process is still active.');
         }
       }
-      return;
+      return false;
     }
 
     const branchExists = isBranchAlreadyExistsError(rawError);
@@ -88,7 +132,7 @@ export async function withSmartStashOnConflict(
       if (choice === `Switch to '${branchExists}'`) {
         await handleCheckoutWithConflictResolution(gitService, branchExists, onSuccess);
       }
-      return;
+      return false;
     }
 
     const isConflict = isDirtyTreeConflict(rawError);
@@ -114,7 +158,7 @@ export async function withSmartStashOnConflict(
         vscode.commands.executeCommand('jetgit.refreshCommit');
         await vscode.commands.executeCommand('jetgit.resolveConflicts');
         onSuccess();
-        return;
+        return false;
       }
       const detailErr = (err?.stderr || err?.stdout || err?.message || rawError).trim();
       if (is3WayConflict) {
@@ -126,10 +170,10 @@ export async function withSmartStashOnConflict(
           vscode.commands.executeCommand('jetgit.refreshCommit');
           await vscode.commands.executeCommand('jetgit.resolveConflicts');
         }
-        return;
+        return false;
       }
       vscode.window.showErrorMessage(`${actionLabel} failed: ${detailErr}`);
-      return;
+      return false;
     }
 
     const isUntracked = /The following untracked working tree files would be overwritten/i.test(rawError);
@@ -150,7 +194,7 @@ export async function withSmartStashOnConflict(
       stashLabel
     );
 
-    if (!choice) return;
+    if (!choice) return false;
 
     const stashName = makeStashName(actionLabel, targetRef);
     const stashArgs = isUntracked
@@ -174,7 +218,7 @@ export async function withSmartStashOnConflict(
           .join('\n')
           .trim() || stashErr.message;
         vscode.window.showErrorMessage(`Failed to stash changes: ${cleanErr}`);
-        return;
+        return false;
       }
     }
 
@@ -204,7 +248,7 @@ export async function withSmartStashOnConflict(
           await vscode.commands.executeCommand('jetgit.resolveConflicts');
         }
         onSuccess();
-        return;
+        return false;
       }
 
       if (stashed) {
@@ -214,7 +258,7 @@ export async function withSmartStashOnConflict(
       }
       const detailErr = (actionErr?.stderr || actionErr?.stdout || actionErr?.message || actMsg).trim();
       vscode.window.showErrorMessage(`${actionLabel} failed: ${detailErr}`);
-      return;
+      return false;
     }
 
     if (choice === smartLabel && stashed) {
@@ -248,6 +292,7 @@ export async function withSmartStashOnConflict(
     }
 
     onSuccess();
+    return true;
   }
 }
 
@@ -540,14 +585,15 @@ export async function handleRevertWithConflictResolution(
 export async function handlePullWithConflictResolution(
   gitService: GitService,
   branch: string,
-  onSuccess: () => void
+  onSuccess: () => void,
+  needsSignIn: (err: any) => Promise<boolean> = async () => false
 ): Promise<void> {
   try {
     await taskManager.runTask(
       `Updating '${branch}'...`,
       async (signal) => {
         let resultMsg = '';
-        await withSmartStashOnConflict(
+        const succeeded = await withSmartStashOnConflict(
           gitService,
           'Update',
           branch,
@@ -557,12 +603,15 @@ export async function handlePullWithConflictResolution(
           },
           onSuccess
         );
+        if (!succeeded) {
+          throw new HandledTaskError(`Failed to update '${branch}'.`);
+        }
         return resultMsg || `Updated '${branch}' successfully.`;
       },
       { cancellable: true }
     );
   } catch (err: any) {
-    if (err?.name !== 'AbortError') {
+    if (err?.name !== 'AbortError' && err?.name !== 'HandledTaskError' && !(await needsSignIn(err))) {
       taskManager.notifyError(`Failed to update '${branch}'`, err.message);
     }
   }
@@ -572,7 +621,8 @@ export async function handlePullIntoWithMode(
   gitService: GitService,
   sourceBranch: string,
   mode: 'rebase' | 'merge',
-  onSuccess: () => void
+  onSuccess: () => void,
+  needsSignIn: (err: any) => Promise<boolean> = async () => false
 ): Promise<void> {
   const modeLabel = mode === 'rebase' ? 'Rebase' : 'Merge';
   try {
@@ -592,7 +642,7 @@ export async function handlePullIntoWithMode(
         }
 
         let resultMsg = '';
-        await withSmartStashOnConflict(
+        const succeeded = await withSmartStashOnConflict(
           gitService,
           mode === 'rebase' ? 'Rebase' : 'Merge',
           sourceBranch,
@@ -613,12 +663,15 @@ export async function handlePullIntoWithMode(
           },
           onSuccess
         );
+        if (!succeeded) {
+          throw new HandledTaskError(`Pull using ${modeLabel} failed.`);
+        }
         return resultMsg || `Pulled '${sourceBranch}' using ${modeLabel} successfully.`;
       },
       { cancellable: true }
     );
   } catch (err: any) {
-    if (err?.name !== 'AbortError') {
+    if (err?.name !== 'AbortError' && err?.name !== 'HandledTaskError' && !(await needsSignIn(err))) {
       taskManager.notifyError(`Pull using ${modeLabel} failed`, err.message);
     }
   }

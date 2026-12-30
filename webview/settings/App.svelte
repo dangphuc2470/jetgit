@@ -18,6 +18,13 @@
     merge: {
       noFastForward: boolean;
     };
+    blame: {
+      enabled: boolean;
+      colors: string;
+      nameWidth: string;
+      nameLength: number;
+      ellipsis: string;
+    };
   }
 
   type AdvancedActionKey = "fetchBranch" | "fetchBranchShallow" | "trackIntoCurrent";
@@ -37,6 +44,13 @@
     },
     merge: {
       noFastForward: false,
+    },
+    blame: {
+      enabled: false,
+      colors: "age",
+      nameWidth: "fit",
+      nameLength: 12,
+      ellipsis: "right",
     },
   });
 
@@ -95,6 +109,22 @@
   function toggleNoFf(checked: boolean) {
     settings.merge.noFastForward = checked;
     updateSetting("merge.noFastForward", checked);
+  }
+
+  function toggleBlame(checked: boolean) {
+    settings.blame.enabled = checked;
+    updateSetting("blame.enabled", checked);
+  }
+
+  function setBlame(key: "colors" | "nameWidth" | "ellipsis", value: string) {
+    settings.blame[key] = value;
+    updateSetting(`blame.${key}`, value);
+  }
+
+  function setNameLength(length: number) {
+    const next = Number.isFinite(length) ? Math.min(60, Math.max(3, Math.round(length))) : 12;
+    settings.blame.nameLength = next;
+    updateSetting("blame.nameLength", next);
   }
 </script>
 
@@ -194,6 +224,94 @@
           {/if}
         </div>
       </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Git Blame</h2>
+        <span class="section-hint">See who last changed each line. Hover over the column for the commit.</span>
+      </div>
+
+      <label class="setting-row clickable">
+        <div class="setting-info">
+          <div class="setting-label">Show blame in every file</div>
+          <div class="setting-desc">Adds a column with the date and author before the code. For one file only, right-click its line numbers.</div>
+        </div>
+        <div class="toggle-wrap">
+          <input
+            type="checkbox"
+            checked={settings.blame.enabled}
+            onchange={(e) => toggleBlame((e.currentTarget as HTMLInputElement).checked)}
+          />
+        </div>
+      </label>
+
+      <label class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label">Colors</div>
+          <div class="setting-desc">By age goes from green for the oldest commit to violet for the newest.</div>
+        </div>
+        <select
+          class="select-input"
+          value={settings.blame.colors}
+          onchange={(e) => setBlame("colors", (e.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="age">By age</option>
+          <option value="author">By author</option>
+          <option value="none">None</option>
+        </select>
+      </label>
+
+      <label class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label">Name width</div>
+          <div class="setting-desc">Fit the longest name in the file, or keep the same width everywhere.</div>
+        </div>
+        <select
+          class="select-input"
+          value={settings.blame.nameWidth}
+          onchange={(e) => setBlame("nameWidth", (e.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="fit">Fit</option>
+          <option value="fixed">Fixed</option>
+        </select>
+      </label>
+
+      {#if settings.blame.nameWidth === "fixed"}
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Characters</div>
+            <div class="setting-desc">Room for the name, from 3 to 60 characters.</div>
+          </div>
+          <div class="font-control">
+            <button class="step-btn" title="Narrower" onclick={() => setNameLength(settings.blame.nameLength - 1)}>−</button>
+            <input
+              class="num-input"
+              type="number"
+              min="3"
+              max="60"
+              value={settings.blame.nameLength}
+              onchange={(e) => setNameLength(parseInt((e.currentTarget as HTMLInputElement).value, 10))}
+            />
+            <button class="step-btn" title="Wider" onclick={() => setNameLength(settings.blame.nameLength + 1)}>+</button>
+          </div>
+        </div>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Ellipsis</div>
+            <div class="setting-desc">The end of a long name that is cut off. The left keeps the last name visible.</div>
+          </div>
+          <select
+            class="select-input"
+            value={settings.blame.ellipsis}
+            onchange={(e) => setBlame("ellipsis", (e.currentTarget as HTMLSelectElement).value)}
+          >
+            <option value="left">Left (…uyen Van An)</option>
+            <option value="right">Right (Nguyen Van…)</option>
+          </select>
+        </label>
+      {/if}
     </section>
 
     <section class="card">
@@ -452,6 +570,20 @@
     outline: none;
   }
 
+  .select-input {
+    height: 26px;
+    padding: 0 6px;
+    flex-shrink: 0;
+    background: var(--vscode-dropdown-background, var(--vscode-input-background));
+    color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+
+  .select-input:focus,
   .num-input:focus {
     border-color: var(--vscode-focusBorder);
   }

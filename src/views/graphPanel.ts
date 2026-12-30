@@ -10,6 +10,8 @@ import { GraphToExtensionMessage, ExtensionToGraphMessage } from '../shared/prot
 import { taskManager } from '../services/taskManager';
 import { getJetGitSettings } from '../utils/settings';
 
+const PAGE_SIZE = 300;
+
 export class GraphViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'jetgit.logView';
   private view?: vscode.WebviewView;
@@ -35,6 +37,11 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
     noMerges?: boolean;
     all?: boolean;
   } = {};
+
+  private webviewReady = false;
+  /** Loads of the whole list that are running. A commit can only be revealed after them. */
+  private loads = 0;
+  private toReveal?: string;
 
   private currentBranchCommits: Set<string> = new Set();
   private currentUser: { name: string; email: string } = { name: '', email: '' };
@@ -75,6 +82,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
     _token: vscode.CancellationToken,
   ): void {
     this.view = webviewView;
+    this.webviewReady = false;
 
     webviewView.webview.options = {
       enableScripts: true,
@@ -148,6 +156,20 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
   }
 
   async loadInitialData(): Promise<void> {
+    await this.whileLoading(() => this.loadAll());
+  }
+
+  private async whileLoading(load: () => Promise<void>): Promise<void> {
+    this.loads++;
+    try {
+      await load();
+    } finally {
+      this.loads--;
+    }
+    await this.revealPending();
+  }
+
+  private async loadAll(): Promise<void> {
     if (!this.initialWorkspaceRoot) {
       this.initialWorkspaceRoot = this.gitService.getCwd();
     }
@@ -194,7 +216,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
       }
 
       const [commits, branches, tags] = await Promise.all([
-        this.gitService.getLog({ maxCount: 300, ...this.currentFilter }),
+        this.gitService.getLog({ maxCount: PAGE_SIZE, ...this.currentFilter }),
         this.gitService.getBranches(),
         this.gitService.getTags(),
       ]);
@@ -307,6 +329,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
     switch (msg.type) {
       case 'ready': {
         this.log.appendLine('Webview reported ready');
+        this.webviewReady = true;
         this.sendSettings();
         this.view?.webview.postMessage({
           type: 'tasksUpdate',
@@ -484,10 +507,12 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
         const skip = this.allCommits.length;
         try {
           const more = await this.gitService.getLog({
-            maxCount: 300,
+            maxCount: PAGE_SIZE,
             skip,
             ...this.currentFilter,
           });
+          // Another load replaced the list meanwhile
+          if (this.allCommits.length !== skip) break;
           const existingHashes = new Set(this.allCommits.map(c => c.hash));
           const uniqueMore = more.filter(c => !existingHashes.has(c.hash));
           if (uniqueMore.length > 0) {
@@ -524,7 +549,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
         };
         try {
           const commits = await this.gitService.getLog({
-            maxCount: 300,
+            maxCount: PAGE_SIZE,
             ...this.currentFilter,
           });
           const seen = new Set<string>();
@@ -540,7 +565,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
           this.log.appendLine(`Filter failed: ${err.message}. Falling back to default log.`);
           try {
             this.currentFilter = { all: true };
-            const commits = await this.gitService.getLog({ maxCount: 300, all: true });
+            const commits = await this.gitService.getLog({ maxCount: PAGE_SIZE, all: true });
             this.allCommits = commits;
             this.graphNodes = buildGraph(this.allCommits);
             await this.updateBranchAndUser();
@@ -577,7 +602,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
         try {
           const [commits, branches, tags] = await Promise.all([
             this.gitService.getLog({
-              maxCount: 300,
+              maxCount: PAGE_SIZE,
               ...this.currentFilter,
             }),
             this.gitService.getBranches(),
@@ -618,11 +643,64 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  selectCommit(hash: string): void {
-    this.view?.webview.postMessage({
-      type: 'scrollToCommit',
-      payload: hash,
-    });
+  /** Shows a commit in the log, as soon as the log is open. */
+  async selectCommit(hash: string): Promise<void> {
+    this.toReveal = hash;
+    await this.revealPending();
+  }
+
+  private async revealPending(): Promise<void> {
+    const hash = this.toReveal;
+    if (!hash || !this.webviewReady || this.loads > 0 || !this.hasInitializedFilter) return;
+    this.toReveal = undefined;
+    if (!this.allCommits.some(c => c.hash === hash)) {
+      let found = false;
+      // A refresh that starts now would cut the list back to its old length: it waits
+      this.isRefreshing = true;
+      await this.whileLoading(async () => {
+        found = await this.loadDownTo(hash, this.currentFilter);
+        if (!found) {
+          // Hidden by the filters
+          for (const filter of [{ branch: 'HEAD', all: false }, { all: true }]) {
+            found = await this.loadDownTo(hash, filter);
+            if (!found) continue;
+            this.view?.webview.postMessage({ type: 'filtersReset', payload: { branch: filter.branch ?? '' } });
+            break;
+          }
+        }
+      });
+      this.isRefreshing = false;
+      if (this.queuedRefresh) {
+        this.queuedRefresh = false;
+        void this.refresh();
+      }
+      if (!found) {
+        vscode.window.showWarningMessage(`Commit ${hash.slice(0, 8)} is not on any branch.`);
+        return;
+      }
+    }
+    this.view?.webview.postMessage({ type: 'scrollToCommit', payload: hash });
+  }
+
+  /** Loads the log from its start to a commit. Changes nothing when the filter hides the commit. */
+  private async loadDownTo(hash: string, filter: typeof this.currentFilter): Promise<boolean> {
+    try {
+      // The log shows a commit before its ancestors, so at most these come first
+      const from = filter.branch ? [filter.branch] : ['HEAD', '--branches', '--remotes', '--tags'];
+      const before = Number(await this.gitService.exec(['rev-list', '--count', ...from, `^${hash}`]));
+      const commits = await this.gitService.getLog({ ...filter, maxCount: before + PAGE_SIZE });
+      if (!commits.some(c => c.hash === hash)) return false;
+      this.currentFilter = filter;
+      this.hasReachedEnd = false;
+      this.allCommits = [...new Map(commits.map(c => [c.hash, c])).values()];
+      this.graphNodes = buildGraph(this.allCommits);
+      await this.updateBranchAndUser();
+      this.sendCommits();
+      return true;
+    } catch (err: any) {
+      this.log.appendLine(`Loading the log down to ${hash} failed: ${err.message}`);
+      return false;
+    }
   }
 
   async refresh(): Promise<void> {
@@ -632,6 +710,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     this.isRefreshing = true;
+    this.loads++;
     this.hasReachedEnd = false;
     this.isLoadingMore = false;
     try {
@@ -641,7 +720,7 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
       }
       const [commits, branches, tags] = await Promise.all([
         this.gitService.getLog({
-          maxCount: 300,
+          maxCount: Math.max(PAGE_SIZE, this.allCommits.length),
           ...this.currentFilter,
         }),
         this.gitService.getBranches(),
@@ -661,11 +740,13 @@ export class GraphViewProvider implements vscode.WebviewViewProvider {
       this.sendBranches(branches, tags);
     } catch { /* ignore */ } finally {
       this.isRefreshing = false;
+      this.loads--;
       if (this.queuedRefresh) {
         this.queuedRefresh = false;
         this.refresh();
       }
     }
+    await this.revealPending();
   }
 
   show(): void {

@@ -5,7 +5,7 @@
   import { getVsCodeApi } from '$shared/vscodeApi';
   import { applyPanelFontSize } from '$shared/fontScale';
   import type { CommitFile, DiffData, SkippedFile } from './types';
-  import { state as commitState } from './state';
+  import { state as commitState, followSuggestion } from './state';
   import { renderDiffViewer } from './diffViewer';
   import { showFileContextMenu, showChangelistContextMenu, showSkippedFileContextMenu, closeContextMenu } from './contextMenu';
   import ChangesTree from './ChangesTree.svelte';
@@ -21,6 +21,7 @@
   let showDiff = $state(false);
   let diffData = $state<DiffData | null>(null);
   let commitMessage = $state('');
+  let suggestedMessage = ''; // what git last proposed, to tell it from what the user typed
   let isAmend = $state(false);
   let recentMessages = $state<string[]>([]);
   let stashes = $state<any[]>([]);
@@ -212,12 +213,14 @@
     conflictInfo && (conflictInfo.hasConflicts || conflictInfo.isMerging || conflictInfo.isRebasing)
   );
   let numConflicts = $derived(conflictInfo?.conflicts?.length || 0);
+  let operationName = $derived(
+    ({ rebase: 'Rebase', 'cherry-pick': 'Cherry-Pick', revert: 'Revert' } as Record<string, string>)[conflictInfo?.operation] || 'Merge'
+  );
+  let canContinue = $derived(numConflicts === 0 && Boolean(conflictInfo?.operation) && conflictInfo.operation !== 'merge');
   let conflictTitle = $derived(
     numConflicts > 0
       ? `Resolve Conflicts (${numConflicts})`
-      : conflictInfo?.isRebasing
-        ? 'Rebase in Progress'
-        : 'Merge in Progress'
+      : `${operationName} in Progress`
   );
 
   function handleSelectFile(file: CommitFile) {
@@ -521,9 +524,8 @@
         });
         checkedFiles = newChecked;
 
-        if (!commitMessage && data.defaultCommitMessage) {
-          commitMessage = data.defaultCommitMessage;
-        }
+        commitMessage = followSuggestion(commitMessage, suggestedMessage, data.defaultCommitMessage || '');
+        suggestedMessage = data.defaultCommitMessage || '';
 
         if (!selectedFile && files.length > 0) {
           selectedFile = files[0].path;
@@ -1073,24 +1075,39 @@
           <span class="conflict-bar-title">{conflictTitle}</span>
         </div>
         <div class="conflict-bar-actions">
-          <button
-            type="button"
-            class="conflict-action-btn btn-resolve"
-            id="btn-resolve-conflicts"
-            title="Resolve Conflicts..."
-            data-tooltip="Resolve Conflicts..."
-            onclick={() => vscode.postMessage({ type: 'openConflictsDialog' })}
-          >
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
-              <path d="M2.5 3.5L7 8L2.5 12.5M8.5 3.5L13 8L8.5 12.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
+          {#if canContinue}
+            <button
+              type="button"
+              class="conflict-action-btn btn-resolve"
+              id="btn-continue-operation"
+              title={`Continue ${operationName}`}
+              data-tooltip={`Continue ${operationName}`}
+              onclick={() => vscode.postMessage({ type: 'continueOperation' })}
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M4 2.5L13 8L4 13.5Z"/>
+              </svg>
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="conflict-action-btn btn-resolve"
+              id="btn-resolve-conflicts"
+              title="Resolve Conflicts..."
+              data-tooltip="Resolve Conflicts..."
+              onclick={() => vscode.postMessage({ type: 'openConflictsDialog' })}
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+                <path d="M2.5 3.5L7 8L2.5 12.5M8.5 3.5L13 8L8.5 12.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          {/if}
           <button
             type="button"
             class="conflict-action-btn btn-abort"
             id="btn-abort-merge"
-            title="Abort Merge / Rebase"
-            data-tooltip="Abort Merge / Rebase"
+            title={`Abort ${operationName}`}
+            data-tooltip={`Abort ${operationName}`}
             onclick={() => vscode.postMessage({ type: 'abortMerge' })}
           >
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none">

@@ -26,7 +26,7 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
   private _onDidChangeTreeData = new vscode.EventEmitter<ChangelistNode | undefined>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
-  private data: ChangelistData = DEFAULT_DATA;
+  private data: ChangelistData = structuredClone(DEFAULT_DATA);
   private dataPath: string;
   private treeView?: vscode.TreeView<ChangelistNode>;
 
@@ -96,7 +96,7 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
       item.description = path.dirname(element.path);
       item.contextValue = 'changelist-file';
       item.resourceUri = vscode.Uri.joinPath(
-        vscode.Uri.file(this.workspaceRoot),
+        vscode.Uri.file(this.gitService.getCwd()), // file paths are relative to the repository
         element.path,
       );
       item.command = {
@@ -225,6 +225,8 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
   }
 
   async commitChangelist(name?: string): Promise<void> {
+    // Files changed while the view was hidden are not in the list yet
+    await this.syncWithGitStatus();
     const clName = name || this.data.active;
     const cl = this.data.changelists.find(c => c.name === clName);
     if (!cl || cl.files.length === 0) {
@@ -234,14 +236,13 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
 
     const message = await vscode.window.showInputBox({
       prompt: 'Commit message',
-      placeHolder: clName === 'Default' ? 'Commit message...' : clName,
-      value: clName === 'Default' ? '' : clName,
+      placeHolder: clName === 'Changes' ? 'Commit message...' : clName,
+      value: clName === 'Changes' ? '' : clName,
     });
     if (!message) return;
 
     try {
-      await this.gitService.stageFiles(cl.files);
-      await this.gitService.commit(message);
+      await this.gitService.commitOnly(message, cl.files);
       cl.files = [];
       this.save();
       this._onDidChangeTreeData.fire(undefined);
@@ -317,7 +318,7 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
         this.data = JSON.parse(raw);
       }
     } catch {
-      this.data = { ...DEFAULT_DATA };
+      this.data = structuredClone(DEFAULT_DATA);
     }
     // Migrate or ensure Changes changelist always exists
     const def = this.data.changelists.find(c => c.name === 'Changes' || c.name === 'Default');
@@ -338,6 +339,8 @@ export class ChangelistTreeProvider implements vscode.TreeDataProvider<Changelis
   }
 
   private save(): void {
+    // Nothing worth keeping yet: do not leave an untracked file in every repository
+    if (this.data.changelists.length === 1 && !fs.existsSync(this.dataPath)) return;
     try {
       const dir = path.dirname(this.dataPath);
       if (!fs.existsSync(dir)) {

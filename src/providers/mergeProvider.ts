@@ -1,13 +1,12 @@
 import * as vscode from 'vscode';
-import * as path from 'path';
-import * as fs from 'fs';
 import { GitService } from '../git/gitService';
+import { operationInProgress } from '../git/gitProcess';
 
 export class MergeProvider implements vscode.Disposable {
   private disposables: vscode.Disposable[] = [];
   private statusBarItem: vscode.StatusBarItem;
 
-  constructor(private gitService: GitService, private workspaceRoot: string) {
+  constructor(private gitService: GitService) {
     this.statusBarItem = vscode.window.createStatusBarItem(
       vscode.StatusBarAlignment.Left,
       100,
@@ -24,15 +23,8 @@ export class MergeProvider implements vscode.Disposable {
 
   private async checkForConflicts(): Promise<void> {
     try {
-      const gitDir = path.join(this.workspaceRoot, '.git');
       // Only execute git commands when an active merge/rebase/cherry-pick conflict actually exists
-      const hasConflictState =
-        fs.existsSync(path.join(gitDir, 'MERGE_HEAD')) ||
-        fs.existsSync(path.join(gitDir, 'rebase-apply')) ||
-        fs.existsSync(path.join(gitDir, 'rebase-merge')) ||
-        fs.existsSync(path.join(gitDir, 'CHERRY_PICK_HEAD'));
-
-      if (!hasConflictState) {
+      if (!operationInProgress(this.gitService.getCwd())) {
         this.statusBarItem.hide();
         return;
       }
@@ -72,7 +64,7 @@ export class MergeProvider implements vscode.Disposable {
 
     if (selected) {
       const fileUri = vscode.Uri.joinPath(
-        vscode.Uri.file(this.workspaceRoot),
+        vscode.Uri.file(this.gitService.getCwd()),
         selected.label,
       );
       // Open in VS Code's built-in merge editor

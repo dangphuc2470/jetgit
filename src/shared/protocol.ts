@@ -30,8 +30,11 @@ export interface FileDiffPayload {
   imageDiff?: ImageDiffData;
   filesList: string[];
   currentFileIndex: number;
-  highlightWords?: boolean;
   readOnly: boolean;
+  /** The setting that turns blame on for every file. */
+  showBlame: boolean;
+  /** Short hash of the commit that the working copy is compared with. */
+  baseHash?: string;
   baseTitle?: string;
   targetTitle?: string;
   focusTarget?: { focusLine: number; focusOffset?: number } | null;
@@ -45,11 +48,18 @@ export type ExtensionToReviewMessage =
   | { type: 'fileDiff'; payload: FileDiffPayload }
   | { type: 'jumpDiff'; payload: { direction: number; fromFileList?: boolean } }
   | { type: 'stagedDiffUpdated'; payload: { stagedDiff: string } }
+  | { type: 'settingsUpdate'; payload: { fontSize: number } }
+  | { type: 'sideBlame'; payload: { filePath: string; side: MergeSide; blame: MergeBlame | null } }
   | { type: 'themeTokens'; payload: Record<string, string> };
 
 export type ReviewToExtensionMessage =
   | { type: 'ready' }
   | { type: 'refreshDiff'; payload?: string }
+  /** `asked` when the user has just turned it on, so they are told when there is none. */
+  | { type: 'showBlame'; payload: { filePath: string; side: MergeSide; asked: boolean } }
+  /** The blame may be shown soon, so git can start already. */
+  | { type: 'prepareBlame'; payload: { filePath: string; side: MergeSide } }
+  | { type: 'showCommit'; payload: string }
   | { type: 'navigateFile'; payload: number }
   | {
       type: 'updateBlockStage';
@@ -213,6 +223,7 @@ export type CommitToExtensionMessage =
   | { type: 'acceptTheirs'; payload: { path: string } }
   | { type: 'openMergeEditor'; payload: { path: string } }
   | { type: 'abortMerge' }
+  | { type: 'continueOperation' }
   | { type: 'openConflictsDialog' }
   | { type: 'generateAiCommitMessage'; payload?: { files?: string[] } }
   | { type: 'openDiffInEditor'; payload: string }
@@ -258,11 +269,40 @@ export type ExtensionToGraphMessage =
   | { type: 'pullError'; payload: { error: string } }
   | { type: 'fetchSuccess' }
   | { type: 'fetchError'; payload: { error: string } }
-  | { type: 'authSuccess'; payload: { remote: string } }
+  | AuthDialogMessage
   | { type: 'scrollToCommit'; payload: string }
+  | { type: 'filtersReset'; payload: { branch: string } }
   | { type: 'openCheckoutBranchDialog'; payload: { remoteRef: string; defaultName?: string } }
   | { type: 'themeTokens'; payload: Record<string, string> }
   | { type: 'tasksUpdate'; payload: TaskItem[] };
+
+export interface SavedLogin {
+  username: string;
+  /** By git's credential helper, in the remote's address, or in memory until the window closes. */
+  keptIn: 'git' | 'url' | 'session';
+}
+
+export interface AuthRemote {
+  remote: string;
+  url: string;
+  host: string;
+  saved?: SavedLogin;
+}
+
+export interface AuthDialogInfo extends AuthRemote {
+  defaultUsername: string;
+  /** Remotes to choose from when the user opened the dialog. */
+  remotes?: AuthRemote[];
+  /** Why the dialog opened by itself. */
+  problem?: 'missing' | 'refused' | 'denied';
+  /** What the remote said about it. */
+  detail?: string;
+}
+
+export type AuthDialogMessage =
+  | { type: 'showAuthDialog'; payload: AuthDialogInfo }
+  | { type: 'authSuccess'; payload: { remote: string; retrying?: boolean } }
+  | { type: 'authError'; payload: { remote: string; error: string } };
 
 export interface TaskItem {
   id: string;
@@ -357,16 +397,38 @@ export interface LoadMergeDataPayload {
   baseContent: string;
   yoursContent: string;
   theirsContent: string;
+  /** Whether both sides start with their blame column. */
+  showBlame: boolean;
 }
 
 export type ExtensionToMergeMessage =
   | { type: 'loadMergeData'; payload: LoadMergeDataPayload }
-  | { type: 'themeTokens'; payload: Record<string, string> };
+  | { type: 'themeTokens'; payload: Record<string, string> }
+  | { type: 'settingsUpdate'; payload: { fontSize: number } }
+  | { type: 'mergeBlame'; payload: { filePath: string; side: MergeSide; blame: MergeBlame | null } };
+
+export type MergeSide = 'left' | 'right';
+
+export interface MergeBlame {
+  commits: { hash: string; date: string; author: string; background?: string; details: string }[];
+  /** Characters for the name, unless the user dragged the column to another width. */
+  nameLength: number;
+  ellipsis: 'left' | 'right';
+  /** For each line, its commit in `commits`, or -1. */
+  rows: number[];
+}
 
 export type MergeToExtensionMessage =
   | { type: 'ready' }
-  | { type: 'applyMerge'; payload: { filePath: string; content: string } }
-  | { type: 'cancelMerge' };
+  | { type: 'showBlame'; payload: { filePath: string; side: MergeSide } }
+  /** The blame may be shown soon, so git can start already. */
+  | { type: 'prepareBlame'; payload: { filePath: string; side: MergeSide } }
+  | { type: 'showCommit'; payload: string }
+  /** Opens the file at `line` of the result. `around` has the lines near it, to find the place in the file. */
+  | { type: 'jumpToSource'; payload: { filePath: string; line: number; around: { first: number; lines: string[] } } }
+  // The extension asks before it loses anything: VS Code blocks `confirm` in a webview
+  | { type: 'applyMerge'; payload: { filePath: string; content: string; remainingConflicts: number } }
+  | { type: 'cancelMerge'; payload: { hasChanges: boolean } };
 
 
 // ============================================================================
@@ -386,7 +448,8 @@ export type ConflictsToExtensionMessage =
   | { type: 'close' }
   | { type: 'acceptYours'; payload: { path: string } }
   | { type: 'acceptTheirs'; payload: { path: string } }
-  | { type: 'openMergeEditor'; payload: { path: string } };
+  | { type: 'openMergeEditor'; payload: { path: string } }
+  | { type: 'continueOperation' };
 
 
 // ============================================================================
@@ -395,7 +458,8 @@ export type ConflictsToExtensionMessage =
 
 export type ExtensionToPushMessage =
   | { type: 'updatePushInfo'; payload: any }
-  | { type: 'pushFailed'; error: string };
+  | { type: 'pushFailed'; error: string }
+  | AuthDialogMessage;
 
 export type PushToExtensionMessage =
   | { type: 'close' }

@@ -12,6 +12,9 @@ import { getNonce } from '../utils/themeTokens';
 import { CommitToExtensionMessage, ExtensionToCommitMessage } from '../shared/protocol';
 import { ChangelistTreeProvider } from './changelistTree';
 import { getJetGitSettings } from '../utils/settings';
+import { gitErrorText } from '../git/gitProcess';
+import { isIndexLockError } from '../git/conflictUtils';
+import { continueOperation } from './graphActions/conflictResolution';
 
 export class CommitViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'jetgit.commitView';
@@ -24,6 +27,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
   private unversionedFilePaths: string[] = [];
   private allFilePaths: string[] = [];
   private lastStatusHash = '';
+  private reposWithStagedChanges = new Set<GitService>();
   private isRefreshing = false;
   private queuedRefresh = false;
   private skippedFilesCache: { files: any[]; timestamp: number } | null = null;
@@ -233,7 +237,6 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
       const repoResults = await Promise.all(
         repos.map(async (repo) => {
           try {
-            await repo.gitService.unmaskAllAssumeUnchanged();
             const [statusEntries, mergeMsg, recentMsgs, stashes, totalDiff, cachedDiff, conflictInfo] = await Promise.all([
               repo.gitService.getStatus(),
               repo.gitService.getMergeMessage().catch(() => ''),
@@ -259,10 +262,13 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
               const fileName = path.basename(relativePath);
               const fileDir = path.dirname(relativePath);
               const isUntracked = entry.x === '?' && entry.y === '?';
-              const isStaged = entry.x !== ' ' && entry.x !== '?';
+              // A conflicted file is not ready to commit until the user resolves or ticks it
+              const isUnmerged = entry.x === 'U' || entry.y === 'U' || (entry.x === entry.y && /[AD]/.test(entry.x));
+              const isStaged = entry.x !== ' ' && entry.x !== '?' && !isUnmerged;
               const totalChanges = totalChangesMap.get(relativePath) || 0;
               const stagedChanges = stagedChangesMap.get(relativePath) || 0;
-              const isPartiallyStaged = totalChanges > 0 && stagedChanges > 0 && stagedChanges < totalChanges;
+              // Git compares the content: the second letter is set when disk and index differ
+              const isPartiallyStaged = isStaged && entry.y !== ' ';
               const uniquePath = isMultiRepo ? `${repo.name}/${relativePath}` : relativePath;
 
               return {
@@ -381,6 +387,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
       this.changesFilePaths = changesFiles.map(f => f.path);
       this.unversionedFilePaths = unversionedFiles.map(f => f.path);
       this.allFilePaths = sortedFiles.map(f => f.path);
+      this.reposWithStagedChanges = new Set(allFiles.filter(f => f.staged).map(f => f.gitService));
       this.lastStatusHash = sortedFiles.map(f => `${f.status}:${f.path}:${f.totalChanges}:${f.staged}`).join('\n');
 
       this.view.webview.postMessage({
@@ -602,7 +609,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           }
           await this.refresh();
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Stage failed: ${err.message}`);
+          this.showGitError('Stage failed', err);
         }
         break;
       }
@@ -629,7 +636,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           }
           await this.refresh();
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Stage failed: ${err.message}`);
+          this.showGitError('Stage failed', err);
         }
         break;
       }
@@ -645,7 +652,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           }
           await this.refresh();
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Unstage failed: ${err.message}`);
+          this.showGitError('Unstage failed', err);
         }
         break;
       }
@@ -672,7 +679,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           }
           await this.refresh();
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Unstage failed: ${err.message}`);
+          this.showGitError('Unstage failed', err);
         }
         break;
       }
@@ -736,7 +743,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           vscode.window.showInformationMessage(`Rolled back ${filePaths.length} file(s).`);
           await this.refresh();
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Rollback failed: ${err.message}`);
+          this.showGitError('Rollback failed', err);
         }
         break;
       }
@@ -824,7 +831,9 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
               groups.get(gs)!.push(rel);
             }
           } else {
-            groups.set(this.gitService, []);
+            // Nothing ticked: commit what is staged, such as single blocks of a file
+            const withStaged = this.reposWithStagedChanges.size > 0 ? this.reposWithStagedChanges : [this.gitService];
+            for (const gs of withStaged) groups.set(gs, []);
           }
 
           for (const [gs, paths] of groups) {
@@ -838,7 +847,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           vscode.commands.executeCommand('jetgit.refreshGraph');
           vscode.commands.executeCommand('jetgit.refreshChangelists');
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Commit failed: ${err.message}`);
+          this.showGitError('Commit failed', err);
         }
         break;
       }
@@ -855,7 +864,9 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
               groups.get(gs)!.push(rel);
             }
           } else {
-            groups.set(this.gitService, []);
+            // Nothing ticked: commit what is staged, such as single blocks of a file
+            const withStaged = this.reposWithStagedChanges.size > 0 ? this.reposWithStagedChanges : [this.gitService];
+            for (const gs of withStaged) groups.set(gs, []);
           }
 
           for (const [gs, paths] of groups) {
@@ -870,7 +881,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           vscode.commands.executeCommand('jetgit.refreshChangelists');
           await this.openPushDialog();
         } catch (err: any) {
-          vscode.window.showErrorMessage(`Commit failed: ${err.message}`);
+          this.showGitError('Commit failed', err);
         }
         break;
       }
@@ -926,19 +937,24 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
       }
       case 'abortMerge': {
         const confirmed = await vscode.window.showWarningMessage(
-          'Are you sure you want to abort the current merge/rebase? All uncommitted merge changes will be lost.',
+          'Are you sure you want to abort the current operation? All uncommitted changes made to resolve it will be lost.',
           { modal: true },
           'Abort'
         );
         if (confirmed === 'Abort') {
           try {
             await this.gitService.abortMerge();
-            vscode.window.showInformationMessage('Merge/rebase aborted.');
+            vscode.window.showInformationMessage('Operation aborted.');
             await this.refresh();
           } catch (err: any) {
             vscode.window.showErrorMessage(`Abort failed: ${err.message}`);
           }
         }
+        break;
+      }
+      case 'continueOperation': {
+        await continueOperation(this.gitService);
+        await this.refresh();
         break;
       }
       case 'openConflictsDialog': {
@@ -1000,7 +1016,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           await this.gitService.stashPop(idx);
           vscode.window.showInformationMessage(`Applied and dropped ${idx}`);
         } catch (err: any) {
-          const raw = err?.message || String(err);
+          const raw = gitErrorText(err);
           if (raw.includes('CONFLICT') || raw.includes('conflict') || raw.includes('Merge conflict')) {
             vscode.window.showWarningMessage(
               `Stash applied with merge conflicts. Resolve them in the merge editor.`,
@@ -1024,7 +1040,7 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
           await this.gitService.stashApply(idx);
           vscode.window.showInformationMessage(`Applied ${idx}`);
         } catch (err: any) {
-          const raw = err?.message || String(err);
+          const raw = gitErrorText(err);
           if (raw.includes('CONFLICT') || raw.includes('conflict') || raw.includes('Merge conflict')) {
             vscode.window.showWarningMessage(
               `Stash applied with merge conflicts. Resolve them in the merge editor.`,
@@ -1159,6 +1175,23 @@ export class CommitViewProvider implements vscode.WebviewViewProvider {
         });
       }
     }
+  }
+
+  /** Shows a failure. A stale lock is only removed when the user says so. */
+  private async showGitError(title: string, err: any): Promise<void> {
+    if (!isIndexLockError(gitErrorText(err))) {
+      vscode.window.showErrorMessage(`${title}: ${err.message}`);
+      return;
+    }
+    const choice = await vscode.window.showErrorMessage(
+      `${title}: another git command is using this repository. If none is running, a crashed one left its lock behind.`,
+      'Remove Lock',
+    );
+    if (choice !== 'Remove Lock') return;
+    for (const gs of new Set([this.gitService, ...[...this.fileRepoMap.values()].map(f => f.gitService)])) {
+      await gs.removeIndexLock();
+    }
+    await this.refresh();
   }
 
   async openConflictsDialog(): Promise<void> {

@@ -4,9 +4,13 @@ import * as fs from 'fs';
 import { GitService } from '../git/gitService';
 import { ConflictsDialogPanel } from './conflictsDialogPanel';
 import { getThemeTokens, getNonce } from '../utils/themeTokens';
-import { MergeToExtensionMessage, ExtensionToMergeMessage } from '../shared/protocol';
-import { computeThreeWayHunks, parseConflictHunksFromText, type ConflictHunk } from '../shared/mergeResolveUtil';
+import { MergeToExtensionMessage, MergeBlame, MergeSide } from '../shared/protocol';
+import { computeThreeWayHunks, lineOnDisk, parseConflictHunksFromText } from '../shared/mergeResolveUtil';
 import { getJetGitSettings } from '../utils/settings';
+import { conflictSource, conflictStages } from '../git/operations/conflictOperations';
+import { getBlame, type BlameLine } from '../git/blameParser';
+import { blameTable } from '../providers/blameColumn';
+import { encodeText, encodingOf, type TextEncoding } from '../git/gitParsers';
 
 export class MergeEditorPanel {
   public static currentPanel: MergeEditorPanel | undefined;
@@ -15,6 +19,11 @@ export class MergeEditorPanel {
   private panel: vscode.WebviewPanel;
   private disposables: vscode.Disposable[] = [];
   private currentFilePath = '';
+  /** How the file being merged is stored, to write the result back the same way. */
+  private fileFormat: { encoding: TextEncoding; eol: string } = { encoding: 'utf8', eol: '\n' };
+
+  /** The blame of the open file, kept so that git runs once for each side. */
+  private blames = new Map<string, Promise<BlameLine[] | null>>();
 
   private constructor(
     panel: vscode.WebviewPanel,
@@ -65,13 +74,7 @@ export class MergeEditorPanel {
       MergeEditorPanel.viewType,
       `Merge: ${fileName}`,
       vscode.ViewColumn.Active,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [
-          vscode.Uri.joinPath(extensionUri, 'dist', 'webview'),
-        ],
-      },
+      { ...MergeEditorPanel.webviewOptions(extensionUri), retainContextWhenHidden: true },
     );
 
     MergeEditorPanel.currentPanel = new MergeEditorPanel(
@@ -83,37 +86,65 @@ export class MergeEditorPanel {
     return MergeEditorPanel.currentPanel;
   }
 
+  /**
+   * Fills the editor that VS Code opens again after a reload, or closes it when
+   * the file no longer has a conflict. `state` is what the webview saved.
+   */
+  static async restore(
+    panel: vscode.WebviewPanel,
+    state: { filePath?: string } | undefined,
+    extensionUri: vscode.Uri,
+    gitService: GitService,
+  ): Promise<void> {
+    const filePath = state?.filePath;
+    const conflictInfo = await gitService.getConflictInfo().catch(() => undefined);
+    if (
+      MergeEditorPanel.currentPanel ||
+      !filePath ||
+      !conflictInfo?.conflicts.some(conflict => conflict.path === filePath)
+    ) {
+      panel.dispose();
+      return;
+    }
+    panel.webview.options = MergeEditorPanel.webviewOptions(extensionUri);
+    MergeEditorPanel.currentPanel = new MergeEditorPanel(panel, extensionUri, gitService, filePath);
+  }
+
+  private static webviewOptions(extensionUri: vscode.Uri): vscode.WebviewOptions {
+    return {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(extensionUri, 'dist', 'webview')],
+    };
+  }
+
   private async loadConflictData(filePath: string): Promise<void> {
+    this.blames.clear();
     try {
       const fullPath = path.join(this.gitService.getCwd(), filePath);
-      let fileOnDisk = '';
-      if (fs.existsSync(fullPath)) {
-        fileOnDisk = fs.readFileSync(fullPath, 'utf8');
-      }
+      const diskBytes = fs.existsSync(fullPath) ? fs.readFileSync(fullPath) : Buffer.alloc(0);
+      const stages = conflictStages(this.gitService.getCwd());
+      const [baseBytes, yoursBytes, theirsBytes] = await Promise.all(
+        [1, stages.yours, stages.theirs].map(stage =>
+          this.gitService.execBuffer(['show', `:${stage}:${filePath}`]).catch(() => Buffer.alloc(0)),
+        ),
+      );
 
-      let baseContent = '';
-      let yoursContent = '';
-      let theirsContent = '';
-
-      try {
-        baseContent = await this.gitService.exec(['show', `:1:${filePath}`]);
-      } catch {}
-      try {
-        yoursContent = await this.gitService.exec(['show', `:2:${filePath}`]);
-      } catch {}
-      try {
-        theirsContent = await this.gitService.exec(['show', `:3:${filePath}`]);
-      } catch {}
+      const encoding = encodingOf(diskBytes, baseBytes, yoursBytes, theirsBytes);
+      const [fileOnDisk, baseContent, yoursContent, theirsContent] =
+        [diskBytes, baseBytes, yoursBytes, theirsBytes].map(b => b.toString(encoding));
+      const sample = fileOnDisk || yoursContent || theirsContent;
+      const crlfCount = sample.split('\r\n').length - 1;
+      const usesCrlf = crlfCount > (sample.split('\n').length - 1) / 2;
+      this.fileFormat = { encoding, eol: usesCrlf ? '\r\n' : '\n' };
 
       const conflictInfo = await this.gitService.getConflictInfo().catch(() => ({
         yoursBranch: 'HEAD',
         theirsBranch: 'Incoming',
       }));
 
-      const canThreeWayDiff = Boolean(yoursContent || theirsContent);
-      const hunks = (canThreeWayDiff
+      const hunks = yoursContent || theirsContent
         ? computeThreeWayHunks(baseContent, yoursContent, theirsContent)
-        : null) ?? parseConflictHunksFromText(fileOnDisk, yoursContent, theirsContent, baseContent);
+        : parseConflictHunksFromText(fileOnDisk, yoursContent, theirsContent, baseContent);
 
       this.panel.webview.postMessage({
         type: 'loadMergeData',
@@ -126,11 +157,31 @@ export class MergeEditorPanel {
           baseContent,
           yoursContent,
           theirsContent,
+          showBlame: getJetGitSettings().blame.enabled,
         },
       });
     } catch (err: any) {
       vscode.window.showErrorMessage(`Failed to load merge conflict data: ${err.message || err}`);
     }
+  }
+
+  private blameLines(filePath: string, side: MergeSide): Promise<BlameLine[] | null> {
+    const key = `${side}:${filePath}`;
+    let lines = this.blames.get(key);
+    if (!lines) {
+      const cwd = this.gitService.getCwd();
+      lines = conflictSource(this.gitService, filePath, conflictStages(cwd)[side === 'left' ? 'yours' : 'theirs'])
+        .then(source => source ? getBlame(cwd, source.path, { rev: source.rev }).then(b => b.lines) : null);
+      this.blames.set(key, lines);
+      lines.catch(() => this.blames.delete(key));
+    }
+    return lines;
+  }
+
+  private async loadBlame(filePath: string, side: MergeSide): Promise<MergeBlame | null> {
+    const lines = await this.blameLines(filePath, side);
+    if (!lines) return null;
+    return blameTable(lines, getJetGitSettings().blame);
   }
 
   private sendSettings(): void {
@@ -152,10 +203,19 @@ export class MergeEditorPanel {
         break;
       }
       case 'applyMerge': {
-        const { filePath, content } = msg.payload;
+        const { filePath, content, remainingConflicts } = msg.payload;
+        if (remainingConflicts > 0) {
+          const answer = await vscode.window.showWarningMessage(
+            `${remainingConflicts} conflict${remainingConflicts > 1 ? 's are' : ' is'} not resolved yet. Apply the result anyway?`,
+            { modal: true },
+            'Apply Anyway',
+          );
+          if (answer !== 'Apply Anyway') break;
+        }
         try {
           const fullPath = path.join(this.gitService.getCwd(), filePath);
-          fs.writeFileSync(fullPath, content, 'utf8');
+          const { encoding, eol } = this.fileFormat;
+          fs.writeFileSync(fullPath, encodeText(content.replace(/\r?\n/g, eol), encoding));
           await this.gitService.stageFile(filePath);
 
           if (ConflictsDialogPanel.currentPanel) {
@@ -169,7 +229,42 @@ export class MergeEditorPanel {
         }
         break;
       }
+      case 'showBlame': {
+        const { filePath, side } = msg.payload;
+        const blame = await this.loadBlame(filePath, side).catch(() => null);
+        if (!blame) vscode.window.showInformationMessage(`Git has no blame for this side of '${path.basename(filePath)}'.`);
+        this.panel.webview.postMessage({ type: 'mergeBlame', payload: { filePath, side, blame } });
+        break;
+      }
+      case 'prepareBlame': {
+        this.blameLines(msg.payload.filePath, msg.payload.side).catch(() => {});
+        break;
+      }
+      case 'showCommit': {
+        await vscode.commands.executeCommand('jetgit.showCommitInLog', msg.payload);
+        break;
+      }
+      case 'jumpToSource': {
+        const { filePath, line, around } = msg.payload;
+        const fullPath = path.join(this.gitService.getCwd(), filePath);
+        if (!fs.existsSync(fullPath)) {
+          vscode.window.showInformationMessage(`'${filePath}' is not in the working tree.`);
+          break;
+        }
+        const fileLines = fs.readFileSync(fullPath).toString(this.fileFormat.encoding).split(/\r?\n/);
+        const at = new vscode.Position(lineOnDisk(fileLines, line, around), 0);
+        await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(fullPath), { selection: new vscode.Range(at, at) });
+        break;
+      }
       case 'cancelMerge': {
+        if (msg.payload.hasChanges) {
+          const answer = await vscode.window.showWarningMessage(
+            `Discard your changes to '${path.basename(this.currentFilePath)}'?`,
+            { modal: true, detail: 'The file keeps its conflicts, so you can merge it again later.' },
+            'Discard',
+          );
+          if (answer !== 'Discard') break;
+        }
         this.panel.dispose();
         break;
       }

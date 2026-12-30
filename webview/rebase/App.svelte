@@ -8,6 +8,7 @@
     hash: string;
     abbreviatedHash?: string;
     subject: string;
+    body?: string;
     author: string;
     authorDate?: string;
     action: "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
@@ -147,13 +148,19 @@
     }
   }
 
+  function fullMessage(item: RebaseItem): string {
+    if (item.action === "squash" && item.newMessage) return item.newMessage;
+    const subject = item.newMessage || item.subject;
+    return item.body?.trim() ? `${subject}\n\n${item.body.trim()}` : subject;
+  }
+
   function onSquash(index: number) {
     if (index === 0) {
       error = "Cannot squash the first commit (no preceding commit to squash into).";
       return;
     }
     error = null;
-    items[index].action = "squash";
+    if (items[index].action === "squash") return; // keep a message that was already edited
 
     // Combine squash message with preceding non-drop commit
     let targetParentIndex = -1;
@@ -164,10 +171,10 @@
       }
     }
 
+    items[index].action = "squash";
     if (targetParentIndex !== -1) {
       const parent = items[targetParentIndex];
-      const combined = `${parent.newMessage || parent.subject}\n\n# Squashed commit:\n${items[index].subject}`;
-      items[index].newMessage = combined;
+      items[index].newMessage = `${fullMessage(parent)}\n\n${fullMessage({ ...items[index], newMessage: undefined })}`;
     }
   }
 

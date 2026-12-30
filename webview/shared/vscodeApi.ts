@@ -167,7 +167,7 @@ export function openCreateBranchDialog(startPoint?: string): void {
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
@@ -193,7 +193,7 @@ export function openCreateBranchDialog(startPoint?: string): void {
         </label>
       </div>
     </div>
-    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-cb-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-cb-create" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
     </div>
@@ -280,7 +280,7 @@ export function openRenameBranchDialog(oldName: string): void {
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
@@ -296,7 +296,7 @@ export function openRenameBranchDialog(oldName: string): void {
         <input type="text" id="as-rb-name" style="flex:1;background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-focusBorder,#3574f0);border-radius:4px;padding:5px 8px;font-size:13px;outline:none;font-family:inherit;">
       </div>
     </div>
-    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-rb-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-rb-ok" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Rename</button>
     </div>
@@ -368,7 +368,7 @@ export function openCreateTagDialog(hash?: string): void {
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
@@ -384,7 +384,7 @@ export function openCreateTagDialog(hash?: string): void {
         <input type="text" id="as-tag-name" placeholder="v1.0.0" style="flex:1;background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-focusBorder,#3574f0);border-radius:4px;padding:5px 8px;font-size:13px;outline:none;font-family:inherit;">
       </div>
     </div>
-    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-tag-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-tag-ok" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
     </div>
@@ -494,7 +494,7 @@ export function openCheckoutBranchDialog(
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:8px;box-shadow:0 16px 40px var(--vscode-widget-shadow, rgba(0,0,0,0.65));width:450px;max-width:92vw;display:flex;flex-direction:column;overflow:visible;position:relative;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:8px;box-shadow:0 16px 40px var(--vscode-widget-shadow, rgba(0,0,0,0.65));width:450px;max-width:92vw;display:flex;flex-direction:column;overflow:visible;position:relative;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-top-left-radius:8px;border-top-right-radius:8px;position:relative;user-select:none;">
@@ -531,7 +531,7 @@ export function openCheckoutBranchDialog(
       </div>
     </div>
 
-    <div style="padding:10px 20px 14px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
+    <div style="padding:10px 20px 14px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
       <button class="as-dialog-btn" id="as-co-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 18px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-co-submit" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;transition:all 0.15s ease;">Checkout</button>
     </div>
@@ -644,32 +644,118 @@ if (typeof window !== 'undefined') {
 
   export let activeAuthDialog: HTMLElement | null = null;
 
-  export function openGitAuthDialog(authInfo) {
-    if (activeAuthDialog) {
-      activeAuthDialog.remove();
-      activeAuthDialog = null;
+  let closeAuthDialog = () => {};
+
+  /** A list of options under a button, in the colors of the theme (the browser's own select ignores them). */
+  function openOptions(button: HTMLElement, options: string[], selected: string, onPick: (option: string) => void): void {
+    const host = button.closest(".as-branch-dialog-overlay") as HTMLElement;
+    const open = host.querySelector(".as-options") as any;
+    if (open) {
+      open.close();
+      return;
     }
+    const box = button.getBoundingClientRect();
+    const list = document.createElement("div") as any;
+    list.className = "as-options";
+    list.setAttribute("role", "listbox");
+    list.tabIndex = -1;
+    list.style.cssText = `position:fixed;left:${box.left}px;top:${box.bottom + 4}px;min-width:${box.width}px;max-height:${Math.max(80, window.innerHeight - box.bottom - 12)}px;overflow:auto;box-sizing:border-box;padding:4px;outline:none;background:var(--vscode-menu-background,#2b2d30);color:var(--vscode-menu-foreground,#dfe1e5);border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 6px 18px var(--vscode-widget-shadow,rgba(0,0,0,0.45));font-size:12.5px;`;
+    let active = Math.max(0, options.indexOf(selected));
+    const rows = options.map((option, i) => {
+      const row = document.createElement("div");
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(option === selected));
+      row.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 12px 4px 6px;border-radius:4px;cursor:pointer;white-space:nowrap;";
+      row.innerHTML = `<span style="width:12px;">${option === selected ? "✓" : ""}</span><span>${escapePushHtml(option)}</span>`;
+      row.onmouseenter = () => mark(i);
+      row.onclick = () => pick(i);
+      list.appendChild(row);
+      return row;
+    });
+    const mark = (i: number) => {
+      active = (i + rows.length) % rows.length;
+      rows.forEach((row, n) => {
+        row.style.background = n === active ? "var(--vscode-menu-selectionBackground,var(--vscode-list-hoverBackground))" : "";
+        row.style.color = n === active ? "var(--vscode-menu-selectionForeground,inherit)" : "";
+      });
+    };
+    const outside = (e: Event) => {
+      if (!list.contains(e.target) && !button.contains(e.target as Node)) list.close();
+    };
+    list.close = () => {
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("resize", list.close);
+      list.remove();
+      button.focus();
+    };
+    const pick = (i: number) => {
+      list.close();
+      onPick(options[i]);
+    };
+    list.onkeydown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "ArrowDown") mark(active + 1);
+      else if (e.key === "ArrowUp") mark(active - 1);
+      else if (e.key === "Enter" || e.key === " ") pick(active);
+      else if (e.key === "Escape" || e.key === "Tab") list.close();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("resize", list.close);
+    host.appendChild(list);
+    mark(active);
+    list.focus();
+  }
+
+  /** Shows, closes or updates the sign-in dialog. Returns whether the message was about it. */
+  export function handleAuthMessage(msg: any): boolean {
+    if (msg.type === "showAuthDialog") {
+      openGitAuthDialog(msg.payload);
+      return true;
+    }
+    if (msg.type === "authSuccess") {
+      closeAuthDialog();
+      return true;
+    }
+    if (msg.type === "authError") {
+      if (activeAuthDialog) {
+        const find = (id: string) => activeAuthDialog!.querySelector(id) as any;
+        const error = find("#as-auth-error-msg");
+        error.style.display = "block";
+        error.textContent = msg.payload?.error || "Authentication failed. Please verify credentials.";
+        find("#as-auth-submit").disabled = false;
+        find("#as-auth-spinner").style.display = "none";
+        const label = find("#as-auth-btn-text");
+        label.textContent = label.dataset.idle;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  export function openGitAuthDialog(authInfo) {
+    closeAuthDialog();
 
     const overlay = document.createElement("div");
     overlay.className = "as-branch-dialog-overlay as-auth-dialog-overlay";
     overlay.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;z-index:99999;backdrop-filter:blur(1px);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
 
-    const remote = authInfo?.remote || "origin";
-    const rawUrl = authInfo?.url || "";
-    let hostName = authInfo?.host || remote;
-    if (!authInfo?.host && rawUrl) {
-      try { hostName = new URL(rawUrl).host; } catch {}
-    }
-    const defaultUsername = authInfo?.defaultUsername || "phucdnh";
+    /** The remote shown now; the user can switch when there are several. */
+    let current = authInfo;
+    const remotes = authInfo?.remotes || [];
+    const defaultUsername = authInfo?.defaultUsername || "";
+    const notice = {
+      refused: "The saved login for this remote no longer works. Log in again.",
+      denied: "This account or token has no permission for this repository. Use one with read and write access.",
+    }[authInfo?.problem] || "";
 
     const card = document.createElement("div");
     card.className = "as-dialog-card";
-    card.style.cssText = "background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:490px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);";
+    card.style.cssText = "background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:490px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);";
 
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
         <span class="as-auth-title" style="font-weight:600;font-size:13px;color:var(--vscode-editor-foreground,#dfe1e5);">
-          Log In to ${escapePushHtml(hostName)}
         </span>
         <button class="as-dialog-close-btn as-dot-close" title="Close" type="button" style="background:none;border:none;color:var(--vscode-icon-foreground,var(--vscode-descriptionForeground,#8c9199));width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;border-radius:4px;padding:0;outline:none;">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/></svg>
@@ -677,12 +763,26 @@ if (typeof window !== 'undefined') {
       </div>
       <div style="padding:16px 20px 12px 20px;display:flex;flex-direction:column;gap:12px;">
         <div style="font-size:12.5px;color:var(--vscode-descriptionForeground,#9aa0a6);line-height:1.4;">
-          Authentication required for remote <strong style="color:var(--vscode-editor-foreground,#dfe1e5);">${escapePushHtml(remote)}</strong>:
-          <div style="color:var(--vscode-textLink-foreground,#56a8f5);font-family:monospace;font-size:11.5px;margin-top:3px;word-break:break-all;user-select:text;">${escapePushHtml(rawUrl)}</div>
+          <span>Remote:</span>
+          ${remotes.length > 1
+            ? `<button id="as-auth-remote" type="button" aria-haspopup="listbox" style="display:inline-flex;align-items:center;gap:6px;margin-left:4px;background:var(--vscode-dropdown-background,#1e1f22);color:var(--vscode-editor-foreground,#dfe1e5);border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border));border-radius:4px;padding:3px 6px 3px 8px;font-size:12.5px;font-family:inherit;cursor:pointer;"><span></span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6l4 4 4-4"/></svg></button>`
+            : `<strong style="color:var(--vscode-editor-foreground,#dfe1e5);">${escapePushHtml(authInfo?.remote)}</strong>`}
+          <div id="as-auth-url" style="color:var(--vscode-textLink-foreground,#56a8f5);font-family:monospace;font-size:11.5px;margin-top:3px;word-break:break-all;user-select:text;"></div>
         </div>
 
-        <div style="display:flex;border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));gap:16px;margin-top:2px;">
-          <button id="as-auth-tab-token" type="button" style="background:none;border:none;border-bottom:2px solid var(--vscode-button-background,#3574f0);color:var(--vscode-editor-foreground,#dfe1e5);font-weight:600;font-size:13px;padding:6px 2px;cursor:pointer;outline:none;">
+        <div id="as-auth-notice" style="display:${notice ? "block" : "none"};font-size:12.5px;line-height:1.4;padding:6px 10px;border-radius:4px;background:var(--vscode-inputValidation-warningBackground,rgba(255,180,0,0.12));">
+          ${escapePushHtml(notice)}
+          ${authInfo?.detail ? `<div style="margin-top:3px;opacity:0.8;word-break:break-word;">${escapePushHtml(authInfo.detail)}</div>` : ""}
+        </div>
+
+        <div id="as-auth-saved" style="display:none;font-size:13px;line-height:1.5;padding:4px 0 8px;"></div>
+
+        <div id="as-auth-form" style="display:flex;flex-direction:column;gap:12px;">
+
+        <div id="as-auth-browser-hint" style="font-size:13px;line-height:1.5;">Your browser opens to sign in to GitHub.</div>
+
+        <div id="as-auth-tabs" style="display:flex;border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));gap:16px;margin-top:2px;">
+          <button id="as-auth-tab-token" type="button" style="background:none;border:none;border-bottom:2px solid var(--vscode-panelTitle-activeBorder,var(--vscode-focusBorder,#3574f0));color:var(--vscode-editor-foreground,#dfe1e5);font-weight:600;font-size:13px;padding:6px 2px;cursor:pointer;outline:none;">
             Token
           </button>
           <button id="as-auth-tab-password" type="button" style="background:none;border:none;border-bottom:2px solid transparent;color:var(--vscode-descriptionForeground,#8c9199);font-weight:500;font-size:13px;padding:6px 2px;cursor:pointer;outline:none;">
@@ -694,7 +794,8 @@ if (typeof window !== 'undefined') {
           <div style="display:flex;flex-direction:column;gap:4px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <label for="as-auth-token-input" style="font-size:12.5px;color:var(--vscode-editor-foreground,#dfe1e5);font-weight:500;">Personal Access Token:</label>
-              <span style="font-size:11.5px;color:var(--vscode-descriptionForeground,#8c9199);">(scope: read/write repository)</span>
+              <span id="as-auth-scope" style="font-size:11.5px;color:var(--vscode-descriptionForeground,#8c9199);">(scope: read/write repository)</span>
+              <a id="as-auth-create-token" href="https://github.com/settings/personal-access-tokens/new" style="font-size:12px;color:var(--vscode-textLink-foreground,#56a8f5);">Create a token</a>
             </div>
             <div style="position:relative;display:flex;align-items:center;">
               <input type="password" id="as-auth-token-input" placeholder="e.g. glpat-... or ghp_..." style="width:100%;box-sizing:border-box;background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;padding:6px 30px 6px 8px;font-size:13px;outline:none;font-family:monospace;">
@@ -703,9 +804,10 @@ if (typeof window !== 'undefined') {
               </span>
             </div>
           </div>
+          <div id="as-auth-github-hint" style="font-size:12px;line-height:1.4;color:var(--vscode-descriptionForeground,#8c9199);">GitHub does not accept your account password here. The token needs read and write access to Contents.</div>
           <div style="display:flex;flex-direction:column;gap:4px;">
             <label for="as-auth-token-username" style="font-size:12.5px;color:var(--vscode-editor-foreground,#dfe1e5);font-weight:500;">Username:</label>
-            <input type="text" id="as-auth-token-username" value="${escapeAttr(defaultUsername)}" placeholder="e.g. phucdnh" style="background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;padding:6px 8px;font-size:13px;outline:none;font-family:inherit;">
+            <input type="text" id="as-auth-token-username" value="${escapeAttr(defaultUsername)}" placeholder="Username" style="background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;padding:6px 8px;font-size:13px;outline:none;font-family:inherit;">
           </div>
         </div>
 
@@ -728,13 +830,15 @@ if (typeof window !== 'undefined') {
         <div style="display:flex;align-items:center;margin-top:2px;">
           <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;cursor:pointer;color:var(--vscode-editor-foreground,#dfe1e5);user-select:none;">
             <input type="checkbox" id="as-auth-remember" class="as-custom-chk" checked style="width:14px;height:14px;cursor:pointer;margin:0;">
-            <span>Remember credentials (save into repository remote configuration)</span>
+            <span>Remember (saved by git's credential helper, such as Keychain)</span>
           </label>
         </div>
+        <button id="as-auth-switch" type="button" style="align-self:flex-start;background:none;border:none;padding:0;font-size:12.5px;font-family:inherit;color:var(--vscode-textLink-foreground,#56a8f5);cursor:pointer;"></button>
+        </div>
 
-        <div id="as-auth-error-msg" style="display:none;color:var(--vscode-inputValidation-errorForeground,#ff5252);font-size:12px;line-height:1.35;padding:6px 10px;background:var(--vscode-inputValidation-errorBackground,rgba(255,82,82,0.12));border-radius:4px;border-left:3px solid var(--vscode-inputValidation-errorBorder,#ff5252);"></div>
+        <div id="as-auth-error-msg" style="display:none;color:var(--vscode-inputValidation-errorForeground,#ff5252);font-size:12px;line-height:1.35;padding:6px 10px;background:var(--vscode-inputValidation-errorBackground,rgba(255,82,82,0.12));border-radius:4px;"></div>
       </div>
-      <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+      <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
         <button class="as-dialog-btn" id="as-auth-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
         <button class="as-dialog-btn" id="as-auth-submit" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 22px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
           <span id="as-auth-spinner" style="display:none;width:12px;height:12px;border:2px solid var(--vscode-button-foreground,#fff);border-top-color:transparent;border-radius:50%;animation:asAuthSpin 0.7s linear infinite;"></span>
@@ -756,7 +860,56 @@ if (typeof window !== 'undefined') {
       document.head.appendChild(s);
     }
 
+    const form = card.querySelector("#as-auth-form");
+    const savedBox = card.querySelector("#as-auth-saved");
+    const remoteSelect = card.querySelector("#as-auth-remote");
+    /** When a login is saved, says so instead of asking for one, until the user wants to change it. */
+    const showRemote = (change = false) => {
+      const saved = change ? undefined : current?.saved;
+      card.querySelector(".as-auth-title").textContent = `${saved ? "Login for" : "Log In to"} ${current?.host || current?.remote || ""}`;
+      card.querySelector("#as-auth-url").textContent = current?.url || "";
+      savedBox.textContent = !saved ? "" : (saved.username ? `Saved login: ${saved.username}. ` : "A login is saved. ")
+        + {
+          session: "It is kept until this window closes.",
+          url: "The token is stored in the remote's address, in .git/config.",
+          git: "Git keeps the token in its credential helper.",
+        }[saved.keptIn];
+      savedBox.style.display = saved ? "block" : "none";
+      form.style.display = saved ? "none" : "flex";
+      card.querySelector("#as-auth-cancel").textContent = saved ? "Close" : "Cancel";
+      card.querySelector("#as-auth-error-msg").style.display = "none";
+      const tokenOnly = current?.host === "github.com";
+      const inBrowser = tokenOnly && !useToken;
+      if (tokenOnly) tabToken.onclick();
+      paneToken.style.display = inBrowser || currentAuthMode === "password" ? "none" : "flex";
+      card.querySelector("#as-auth-browser-hint").style.display = inBrowser ? "" : "none";
+      btnSwitch.style.display = tokenOnly ? "" : "none";
+      btnSwitch.textContent = inBrowser ? "Use a token instead" : "Sign in with the browser instead";
+      btnText.dataset.idle = btnText.textContent = saved ? (tokenOnly ? "Change Login" : "Change Token")
+        : inBrowser ? "Sign in with GitHub" : "Log In";
+      card.querySelector("#as-auth-tabs").style.display = tokenOnly ? "none" : "flex";
+      card.querySelector("#as-auth-scope").style.display = tokenOnly ? "none" : "";
+      card.querySelector("#as-auth-create-token").style.display = tokenOnly ? "" : "none";
+      card.querySelector("#as-auth-github-hint").style.display = tokenOnly ? "" : "none";
+      if (current?.saved?.username && change) {
+        card.querySelector("#as-auth-token-username").value = current.saved.username;
+        card.querySelector("#as-auth-user-input").value = current.saved.username;
+      }
+    };
+    if (remoteSelect) {
+      const label = remoteSelect.querySelector("span");
+      label.textContent = current.remote;
+      remoteSelect.onclick = () => openOptions(remoteSelect, remotes.map((r) => r.remote), current.remote, (name) => {
+        current = remotes.find((r) => r.remote === name);
+        label.textContent = name;
+        showRemote();
+      });
+    }
+
     let currentAuthMode = "token";
+    /** On github.com the browser is offered first; this is set once the user prefers a token. */
+    let useToken = false;
+    const btnSwitch = card.querySelector("#as-auth-switch");
     const tabToken = card.querySelector("#as-auth-tab-token");
     const tabPassword = card.querySelector("#as-auth-tab-password");
     const paneToken = card.querySelector("#as-auth-token-pane");
@@ -793,7 +946,7 @@ if (typeof window !== 'undefined') {
 
     tabToken.onclick = () => {
       currentAuthMode = "token";
-      tabToken.style.borderBottomColor = "var(--vscode-button-background, #3574f0)";
+      tabToken.style.borderBottomColor = "var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #3574f0))";
       tabToken.style.color = "var(--vscode-editor-foreground, #dfe1e5)";
       tabToken.style.fontWeight = "600";
       tabPassword.style.borderBottomColor = "transparent";
@@ -806,7 +959,7 @@ if (typeof window !== 'undefined') {
 
     tabPassword.onclick = () => {
       currentAuthMode = "password";
-      tabPassword.style.borderBottomColor = "var(--vscode-button-background, #3574f0)";
+      tabPassword.style.borderBottomColor = "var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #3574f0))";
       tabPassword.style.color = "var(--vscode-editor-foreground, #dfe1e5)";
       tabPassword.style.fontWeight = "600";
       tabToken.style.borderBottomColor = "transparent";
@@ -824,20 +977,55 @@ if (typeof window !== 'undefined') {
       passInput.type = passInput.type === "password" ? "text" : "password";
     };
 
+    btnSwitch.onclick = () => {
+      if (btnSubmit.disabled) return;
+      useToken = !useToken;
+      showRemote(true);
+      if (useToken) tokenInput.focus();
+    };
+
+    showRemote();
+
+    const cancel = () => {
+      postMessage("cancelSignIn");
+      closeDialog();
+    };
     const closeDialog = () => {
       overlay.remove();
       activeAuthDialog = null;
+      closeAuthDialog = () => {};
       document.removeEventListener("keydown", onKeyDown);
     };
+    closeAuthDialog = closeDialog;
 
-    btnCancel.onclick = closeDialog;
-    if (dotClose) dotClose.onclick = closeDialog;
+    btnCancel.onclick = cancel;
+    if (dotClose) dotClose.onclick = cancel;
     overlay.onclick = (e) => {
-      if (e.target === overlay) closeDialog();
+      if (e.target === overlay) cancel();
     };
 
     const submit = () => {
+      if (btnSubmit.disabled) return;
+      if (form.style.display === "none") {
+        showRemote(true);
+        tokenInput.focus();
+        return;
+      }
       errorMsg.style.display = "none";
+      if (current?.host === "github.com" && !useToken) {
+        btnSubmit.disabled = true;
+        spinner.style.display = "inline-block";
+        btnText.textContent = "Waiting for GitHub...";
+        postMessage("saveGitCredentials", {
+          remote: current.remote,
+          url: current.url,
+          authType: "github",
+          remember: rememberBox.checked,
+          // The account in use is not the one wanted
+          switchAccount: Boolean(current.saved) || authInfo?.problem === "denied",
+        });
+        return;
+      }
       let username = "";
       let secret = "";
 
@@ -869,8 +1057,8 @@ if (typeof window !== 'undefined') {
       btnText.textContent = "Verifying...";
 
       postMessage("saveGitCredentials", {
-        remote,
-        url: rawUrl,
+        remote: current?.remote,
+        url: current?.url,
         authType: currentAuthMode,
         username,
         token: currentAuthMode === "token" ? secret : undefined,
@@ -882,10 +1070,13 @@ if (typeof window !== 'undefined') {
     btnSubmit.onclick = submit;
 
     const onKeyDown = (e) => {
+      // The page below closes on Escape and pushes on Cmd+Enter. Other keys must get through: VS Code
+      // listens on the window to select all, copy and paste.
+      if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       if (e.key === "Escape") {
         e.preventDefault();
-        closeDialog();
-      } else if (e.key === "Enter") {
+        cancel();
+      } else if (e.key === "Enter" && ![btnCancel, dotClose, remoteSelect, btnSwitch, card.querySelector("#as-auth-create-token")].includes(e.target)) {
         e.preventDefault();
         submit();
       }
@@ -915,7 +1106,7 @@ if (typeof window !== 'undefined') {
 
     const card = document.createElement('div');
     card.className = 'as-push-dialog-card';
-    card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#43454a));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:760px;max-width:95vw;height:520px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+    card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#43454a));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:760px;max-width:95vw;height:520px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
     const commits = pushInfo.commits || [];
     const totalFiles = pushInfo.totalFiles || [];
@@ -935,7 +1126,7 @@ if (typeof window !== 'undefined') {
       </div>
       <div style="display:flex;flex:1;min-height:0;overflow:hidden;">
         <!-- Left Column: Branches & Commits -->
-        <div style="width:44%;border-right:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#323438));display:flex;flex-direction:column;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));overflow-y:auto;">
+        <div style="width:44%;border-right:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#323438));display:flex;flex-direction:column;background:var(--vscode-editor-background,#1e1f22);overflow-y:auto;">
           <div id="push-branch-header" style="display:flex;align-items:center;padding:7px 12px;background:var(--vscode-button-background,#2675bf);color:var(--vscode-button-foreground,#ffffff);font-size:12.5px;font-weight:500;cursor:pointer;user-select:none;gap:4px;overflow:hidden;position:relative;">
             <span style="font-weight:600;white-space:nowrap;">${escapePushHtml(pushInfo.currentBranch)}</span>
             <span style="opacity:0.7;margin:0 2px;">&rarr;</span>
@@ -953,7 +1144,7 @@ if (typeof window !== 'undefined') {
         </div>
 
         <!-- Right Column: Files Tree -->
-        <div style="width:56%;display:flex;flex-direction:column;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));overflow:hidden;">
+        <div style="width:56%;display:flex;flex-direction:column;background:var(--vscode-editor-background,#1e1f22);overflow:hidden;">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 12px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#26282b));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#323438));user-select:none;">
             <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--vscode-editor-foreground,#dfe1e5);">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="#c49000"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h3.879a1.5 1.5 0 0 1 1.06.44l1.122 1.12A.5.5 0 0 0 8.92 4H13.5A1.5 1.5 0 0 1 15 5.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5v-9z"/></svg>

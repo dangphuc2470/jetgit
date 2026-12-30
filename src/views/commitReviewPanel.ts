@@ -2,8 +2,11 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { GitService } from '../git/gitService';
+import type { TextEncoding } from '../git/gitParsers';
 import { getThemeTokens, getNonce } from '../utils/themeTokens';
-import { ReviewToExtensionMessage, ExtensionToReviewMessage, ImageDiffData } from '../shared/protocol';
+import { ReviewToExtensionMessage, ExtensionToReviewMessage, ImageDiffData, MergeSide } from '../shared/protocol';
+import { getBlame, type BlameLine } from '../git/blameParser';
+import { blameTable } from '../providers/blameColumn';
 import { getJetGitSettings } from '../utils/settings';
 
 export interface ReviewRevisions {
@@ -37,12 +40,15 @@ export class CommitReviewPanel {
   private filesList: string[] = [];
   private isReadOnly = false;
   private revisions?: ReviewRevisions;
+  /** The blame of the open file, kept so that git runs once for each side of each version. */
+  private blames = new Map<MergeSide, { lines: Promise<BlameLine[]>; stop: AbortController }>();
   private lastLoadedState?: {
     filePath: string;
     diff: string;
     stagedDiff: string;
     baseContent: string;
     currentContent: string;
+    baseHash?: string;
     imageDiff?: ImageDiffData;
     readOnly: boolean;
   };
@@ -180,31 +186,8 @@ export class CommitReviewPanel {
     return directPath;
   }
 
-  private async fetchBaseContent(filePath: string, ref = 'HEAD'): Promise<string> {
-    // 1. Try with ./ prefix to resolve relative to current git cwd
-    try {
-      const out = await this.gitService.exec(['show', `${ref}:./${filePath}`]);
-      if (out) return out;
-    } catch {}
-
-    // 2. Try raw ref:filePath
-    try {
-      const out = await this.gitService.exec(['show', `${ref}:${filePath}`]);
-      if (out) return out;
-    } catch {}
-
-    // 3. Try relative to git repo root
-    try {
-      const repoRoot = await this.gitService.getRepoRoot();
-      const diskPath = await this.resolveFileDiskPath(filePath);
-      const relToRoot = path.relative(repoRoot, diskPath).replace(/\\/g, '/');
-      if (relToRoot && !relToRoot.startsWith('..')) {
-        const out = await this.gitService.exec(['show', `${ref}:${relToRoot}`]);
-        if (out) return out;
-      }
-    } catch {}
-
-    return '';
+  private async fetchBaseContent(filePath: string, ref = 'HEAD', encoding: TextEncoding = 'utf8'): Promise<string> {
+    return (await this.fetchBaseBuffer(filePath, ref))?.toString(encoding) ?? '';
   }
 
   private getImageInfo(filePath: string): { kind: 'binary' | 'svg'; mime: string } | null {
@@ -258,6 +241,9 @@ export class CommitReviewPanel {
       let currentContent = '';
       let stagedDiff = '';
       let imageDiff: ImageDiffData | undefined;
+      const baseHashTask = this.revisions?.baseRef
+        ? undefined
+        : this.gitService.exec(['rev-parse', '--short=8', '--verify', '-q', 'HEAD']).then(out => out.trim(), () => '');
       const imageInfo = this.getImageInfo(filePath);
 
       if (imageInfo?.kind === 'binary') {
@@ -284,7 +270,7 @@ export class CommitReviewPanel {
               } catch {}
               return null;
             })(),
-            this.gitService.exec(['diff', '--cached', '--', filePath]).catch(() => ''),
+            this.gitService.getStagedFileDiff(filePath),
           ]);
         }
 
@@ -300,8 +286,8 @@ export class CommitReviewPanel {
         const targetRef = this.revisions.targetRef || 'HEAD';
         const oldPath = this.revisions.oldPaths?.[filePath] || filePath;
         const diffArgs = oldPath !== filePath
-          ? ['diff', '-M', `${baseRef}..${targetRef}`, '--', oldPath, filePath]
-          : ['diff', `${baseRef}..${targetRef}`, '--', filePath];
+          ? ['--literal-pathspecs', 'diff', '-M', baseRef, targetRef, '--', oldPath, filePath]
+          : ['--literal-pathspecs', 'diff', baseRef, targetRef, '--', filePath];
         [diff, baseContent, currentContent] = await Promise.all([
           this.gitService.exec(diffArgs).catch(() => ''),
           this.fetchBaseContent(oldPath, baseRef),
@@ -309,18 +295,19 @@ export class CommitReviewPanel {
         ]);
       } else {
         const fullPath = await this.resolveFileDiskPath(filePath);
+        const encoding = await this.gitService.getTextEncoding(filePath);
         [diff, baseContent, currentContent, stagedDiff] = await Promise.all([
-          this.gitService.getFileDiff(filePath).catch(() => ''),
-          this.fetchBaseContent(filePath, 'HEAD'),
+          this.gitService.getFileDiff(filePath, encoding).catch(() => ''),
+          this.fetchBaseContent(filePath, 'HEAD', encoding),
           (async () => {
             try {
               if (fs.existsSync(fullPath) && !fs.statSync(fullPath).isDirectory()) {
-                return fs.readFileSync(fullPath, 'utf8');
+                return fs.readFileSync(fullPath, encoding);
               }
             } catch {}
             return '';
           })(),
-          this.gitService.exec(['diff', '--cached', '--', filePath]).catch(() => '')
+          this.gitService.getStagedFileDiff(filePath, encoding),
         ]);
 
         // Synthesize diff for untracked / new files if git diff was empty but current content exists
@@ -348,12 +335,14 @@ export class CommitReviewPanel {
         };
       }
 
+      const baseHash = await baseHashTask;
       const isSameFile = this.lastLoadedState && this.lastLoadedState.filePath === filePath;
       const isUnchanged = isSameFile &&
         this.lastLoadedState!.diff === diff &&
         this.lastLoadedState!.stagedDiff === stagedDiff &&
         this.lastLoadedState!.baseContent === baseContent &&
         this.lastLoadedState!.currentContent === currentContent &&
+        this.lastLoadedState!.baseHash === baseHash &&
         this.lastLoadedState!.imageDiff?.baseDataUri === imageDiff?.baseDataUri &&
         this.lastLoadedState!.imageDiff?.currentDataUri === imageDiff?.currentDataUri &&
         this.lastLoadedState!.readOnly === this.isReadOnly &&
@@ -363,12 +352,14 @@ export class CommitReviewPanel {
         return;
       }
 
+      this.forgetBlames();
       this.lastLoadedState = {
         filePath,
         diff,
         stagedDiff,
         baseContent,
         currentContent,
+        baseHash,
         imageDiff,
         readOnly: this.isReadOnly,
       };
@@ -385,6 +376,8 @@ export class CommitReviewPanel {
           baseContent,
           currentContent,
           imageDiff,
+          baseHash,
+          showBlame: getJetGitSettings().blame.enabled,
           baseTitle: this.revisions?.baseTitle,
           targetTitle: this.revisions?.targetTitle,
           filesList: this.filesList,
@@ -402,6 +395,45 @@ export class CommitReviewPanel {
       }
       vscode.window.showErrorMessage(`Failed to load diff: ${err.message}`);
     }
+  }
+
+  private forgetBlames(): void {
+    for (const { stop } of this.blames.values()) stop.abort();
+    this.blames.clear();
+  }
+
+  private blameOf(side: MergeSide): Promise<BlameLine[]> {
+    const known = this.blames.get(side);
+    if (known) return known.lines;
+    const stop = new AbortController();
+    const lines = this.runBlame(side, stop.signal);
+    this.blames.set(side, { lines, stop });
+    lines.catch(() => {});
+    return lines;
+  }
+
+  private async runBlame(side: MergeSide, signal: AbortSignal): Promise<BlameLine[]> {
+    const cwd = this.gitService.getCwd();
+    const file = this.currentFilePath;
+    const { baseRef, targetRef, oldPaths } = this.revisions ?? {};
+    if (side === 'right' && !baseRef) {
+      const onDisk = path.relative(cwd, await this.resolveFileDiskPath(file));
+      return (await getBlame(cwd, onDisk, { signal })).lines;
+    }
+    const rev = side === 'left' ? baseRef || 'HEAD' : targetRef || 'HEAD';
+    const name = (side === 'left' && oldPaths?.[file]) || file;
+    return (await getBlame(cwd, name, { rev, signal })).lines;
+  }
+
+  private async sendBlame(filePath: string, side: MergeSide, asked: boolean): Promise<void> {
+    if (filePath !== this.currentFilePath) return;
+    const lines = this.blameOf(side);
+    const found = await lines.catch(() => null);
+    // The file has changed since: the webview asks again for the new text
+    if (this.blames.get(side)?.lines !== lines) return;
+    const blame = found?.length ? blameTable(found, getJetGitSettings().blame) : null;
+    if (!blame && asked) vscode.window.showInformationMessage(`Git has no blame for this side of '${path.basename(filePath)}'.`);
+    this.panel.webview.postMessage({ type: 'sideBlame', payload: { filePath, side, blame } });
   }
 
   private sendSettings(): void {
@@ -435,6 +467,18 @@ export class CommitReviewPanel {
         }
         break;
       }
+      case 'showBlame': {
+        await this.sendBlame(msg.payload.filePath, msg.payload.side, msg.payload.asked);
+        break;
+      }
+      case 'prepareBlame': {
+        if (msg.payload.filePath === this.currentFilePath) this.blameOf(msg.payload.side);
+        break;
+      }
+      case 'showCommit': {
+        await vscode.commands.executeCommand('jetgit.showCommitInLog', msg.payload);
+        break;
+      }
       case 'updateBlockStage': {
         const { filePath, stagedContent, stagedCount, totalCount } = msg.payload;
         try {
@@ -446,12 +490,8 @@ export class CommitReviewPanel {
             await this.gitService.stageFileContent(filePath, stagedContent);
           }
           if (this.onStageChange) this.onStageChange();
-          let stagedDiff = '';
-          try {
-            stagedDiff = await this.gitService.exec(['diff', '--cached', '--', filePath]);
-          } catch {
-            stagedDiff = '';
-          }
+          const encoding = await this.gitService.getTextEncoding(filePath);
+          const stagedDiff = await this.gitService.getStagedFileDiff(filePath, encoding);
           this.panel.webview.postMessage({
             type: 'stagedDiffUpdated',
             payload: { stagedDiff },
@@ -464,8 +504,7 @@ export class CommitReviewPanel {
       case 'revertBlockContent': {
         const { filePath, newContent } = msg.payload;
         try {
-          const fullPath = path.join(this.gitService.getCwd(), filePath);
-          fs.writeFileSync(fullPath, newContent, 'utf8');
+          await this.gitService.writeWorkingFile(filePath, newContent);
           if (this.onStageChange) this.onStageChange();
           await this.loadFile(this.currentFilePath, this.filesList, this.isReadOnly);
         } catch (err: any) {
@@ -476,8 +515,7 @@ export class CommitReviewPanel {
       case 'saveFileContent': {
         const { filePath, content, focusLine, focusOffset } = msg.payload;
         try {
-          const fullPath = path.join(this.gitService.getCwd(), filePath);
-          fs.writeFileSync(fullPath, content, 'utf8');
+          await this.gitService.writeWorkingFile(filePath, content);
           if (this.onStageChange) this.onStageChange();
           await this.loadFile(this.currentFilePath, this.filesList, this.isReadOnly, { focusLine, focusOffset });
         } catch (err: any) {
@@ -609,6 +647,7 @@ export class CommitReviewPanel {
 
   private dispose(): void {
     CommitReviewPanel.currentPanel = undefined;
+    this.forgetBlames();
     for (const d of this.disposables) d.dispose();
   }
 }

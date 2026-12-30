@@ -60,6 +60,7 @@ export function detectInProgressOperation(rawError: string): InProgressOperation
   if (
     /cannot switch branch while rebasing/i.test(rawError) ||
     /A rebase is already in progress/i.test(rawError) ||
+    /already a rebase-(?:merge|apply) directory/i.test(rawError) ||
     /apply or drop previous rebase/i.test(rawError) ||
     (/git rebase --(?:continue|skip|abort)/i.test(rawError) && !isDirtyTreeConflict(rawError))
   ) {

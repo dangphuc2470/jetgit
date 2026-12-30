@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { BlameColors, BlameLook } from '../providers/blameColumn';
 
 export interface AdvancedActionsSettings {
   fetchBranch: boolean;
@@ -18,6 +19,7 @@ export interface JetGitSettings {
   merge: {
     noFastForward: boolean;
   };
+  blame: BlameLook & { enabled: boolean };
 }
 
 export const DEFAULT_JETGIT_SETTINGS: JetGitSettings = {
@@ -36,6 +38,13 @@ export const DEFAULT_JETGIT_SETTINGS: JetGitSettings = {
   merge: {
     noFastForward: false,
   },
+  blame: {
+    enabled: false,
+    colors: 'age',
+    nameWidth: 'fit',
+    nameLength: 12,
+    ellipsis: 'right',
+  },
 };
 
 function clampFontSize(val: unknown): number {
@@ -44,6 +53,11 @@ function clampFontSize(val: unknown): number {
     return 0;
   }
   return Math.min(28, Math.max(9, Math.round(num)));
+}
+
+function clampNameLength(val: unknown): number {
+  const num = Math.round(Number(val));
+  return Number.isFinite(num) ? Math.min(60, Math.max(3, num)) : DEFAULT_JETGIT_SETTINGS.blame.nameLength;
 }
 
 export function getJetGitSettings(): JetGitSettings {
@@ -76,6 +90,13 @@ export function getJetGitSettings(): JetGitSettings {
         DEFAULT_JETGIT_SETTINGS.merge.noFastForward,
       ),
     },
+    blame: {
+      enabled: cfg.get<boolean>('blame.enabled', DEFAULT_JETGIT_SETTINGS.blame.enabled),
+      colors: cfg.get<BlameColors>('blame.colors', DEFAULT_JETGIT_SETTINGS.blame.colors),
+      nameWidth: cfg.get<BlameLook['nameWidth']>('blame.nameWidth', DEFAULT_JETGIT_SETTINGS.blame.nameWidth),
+      nameLength: clampNameLength(cfg.get<number>('blame.nameLength', DEFAULT_JETGIT_SETTINGS.blame.nameLength)),
+      ellipsis: cfg.get<BlameLook['ellipsis']>('blame.ellipsis', DEFAULT_JETGIT_SETTINGS.blame.ellipsis),
+    },
   };
 }
 
@@ -98,6 +119,11 @@ export async function resetAllJetGitSettings(): Promise<void> {
     'ui.advanced.fetchBranchShallow',
     'ui.advanced.trackIntoCurrent',
     'merge.noFastForward',
+    'blame.enabled',
+    'blame.colors',
+    'blame.nameWidth',
+    'blame.nameLength',
+    'blame.ellipsis',
   ];
   const cfg = vscode.workspace.getConfiguration('jetgit');
   for (const key of keys) {

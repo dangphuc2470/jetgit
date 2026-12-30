@@ -1,8 +1,11 @@
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import { LRUCache } from '../cache';
+import { runGit, gitErrorText, findRepoRoot, gitDirOf, operationInProgress, type GitOperation, type RunGitOptions } from './gitProcess';
+import { encodingOf, encodeText, parseNameStatus, type TextEncoding } from './gitParsers';
+import { RebaseHandler } from './rebaseHandler';
+import { authProblem, forgetSession, httpOrigin, keepForSession, loginUrl, sessionUser } from './remoteAuth';
+import type { SavedLogin } from '../shared/protocol';
 
 import {
   Commit,
@@ -33,15 +36,16 @@ export {
   LOG_FORMAT,
 };
 
-const execFileAsync = promisify(execFile);
-
 export class GitService {
   private commitCache = new LRUCache<string, Commit>(5000);
   private discoveredRemoteBranches = new Map<string, BranchInfo[]>();
+  /** The folder that was opened; `cwd` is the top of the repository around it. */
+  private openedDir: string;
   private cwd: string;
 
   constructor(workspaceRoot: string) {
-    this.cwd = workspaceRoot;
+    this.openedDir = workspaceRoot;
+    this.cwd = findRepoRoot(workspaceRoot);
   }
 
   getCwd(): string {
@@ -49,7 +53,8 @@ export class GitService {
   }
 
   setCwd(newCwd: string): void {
-    this.cwd = newCwd;
+    this.openedDir = newCwd;
+    this.cwd = findRepoRoot(newCwd);
     this.commitCache.clear();
     this.discoveredRemoteBranches.clear();
   }
@@ -74,7 +79,7 @@ export class GitService {
             const subPath = path.join(dir, entry.name);
             const subGit = path.join(subPath, '.git');
             if (fs.existsSync(subGit)) {
-              const relName = path.relative(this.cwd, subPath);
+              const relName = path.relative(this.openedDir, subPath);
               results.push({ name: relName, path: subPath });
             } else {
               scanDir(subPath, depth + 1);
@@ -83,84 +88,61 @@ export class GitService {
         }
       } catch {}
     };
-    scanDir(this.cwd, 1);
+    scanDir(this.openedDir, 1);
     return results;
   }
 
   async initRepo(): Promise<void> {
-    await execFileAsync('git', ['init'], { cwd: this.cwd });
+    await runGit(this.openedDir, ['init']);
+    this.cwd = findRepoRoot(this.openedDir);
   }
 
   async exec(
     args: string[],
-    maxBuffer = 10 * 1024 * 1024,
+    maxBuffer?: number,
     retries = 5,
     timeout = 0,
     signal?: AbortSignal
   ): Promise<string> {
-    for (let attempt = 0; attempt < retries; attempt++) {
-      if (signal?.aborted) {
+    return this.run(args, { maxBuffer, timeout, signal }, retries);
+  }
+
+  /** Like `exec`, with stdin and environment. Waits a little for another git command to finish. */
+  async run(args: string[], options: RunGitOptions = {}, retries = 5): Promise<string> {
+    for (let attempt = 0; ; attempt++) {
+      if (options.signal?.aborted) {
         const err = new Error('Git operation cancelled');
         err.name = 'AbortError';
         throw err;
       }
       try {
-        const { stdout } = await execFileAsync('git', args, {
-          cwd: this.cwd,
-          maxBuffer,
-          timeout: timeout > 0 ? timeout : undefined,
-          signal,
-          env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-        });
-        return stdout;
+        return (await runGit(this.cwd, args, options)).toString('utf8');
       } catch (err: any) {
-        if (err?.name === 'AbortError' || signal?.aborted) {
-          throw err;
-        }
-        const isLockError = err?.message && (
-          err.message.includes('index.lock') ||
-          (err.message.includes('Unable to create') && err.message.includes('.lock'))
-        );
-        if (isLockError && attempt < retries - 1) {
-          try {
-            const dotGit = path.join(this.cwd, '.git');
-            let lockPath = path.join(dotGit, 'index.lock');
-            if (fs.existsSync(dotGit) && fs.statSync(dotGit).isFile()) {
-              const content = fs.readFileSync(dotGit, 'utf8').trim();
-              if (content.startsWith('gitdir:')) {
-                const relOrAbs = content.replace(/^gitdir:\s*/, '');
-                const actualGitDir = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(this.cwd, relOrAbs);
-                lockPath = path.join(actualGitDir, 'index.lock');
-              }
-            }
-            if (fs.existsSync(lockPath)) {
-              const stat = fs.statSync(lockPath);
-              if (Date.now() - stat.mtimeMs > 5000) {
-                fs.unlinkSync(lockPath);
-                continue;
-              }
-            }
-          } catch {}
-          await new Promise(res => setTimeout(res, 200 * (attempt + 1)));
-          continue;
-        }
-        throw err;
+        if (err?.name === 'AbortError' || options.signal?.aborted) throw err;
+        // The lock belongs to a running git command (a commit with a slow hook can hold it for
+        // minutes). Never delete it here: that corrupts the commit being made.
+        const isLocked = /Unable to create .*\.lock/.test(err?.stderr || '');
+        if (!isLocked || attempt >= retries - 1) throw err;
+        await new Promise(res => setTimeout(res, 200 * (attempt + 1)));
       }
     }
-    throw new Error('Git command failed after retries');
   }
 
-  async execBuffer(
-    args: string[],
-    maxBuffer = 25 * 1024 * 1024,
-  ): Promise<Buffer> {
-    const { stdout } = await execFileAsync('git', args, {
-      cwd: this.cwd,
-      maxBuffer,
-      encoding: 'buffer',
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    });
-    return stdout as unknown as Buffer;
+  async execBuffer(args: string[], maxBuffer?: number): Promise<Buffer> {
+    return runGit(this.cwd, args, { maxBuffer });
+  }
+
+  /** How to decode a file so that writing it back keeps every untouched byte. */
+  async getTextEncoding(filePath: string): Promise<TextEncoding> {
+    const blob = (rev: string) => this.execBuffer(['show', `${rev}:${filePath}`]).catch(() => null);
+    const onDisk = fs.promises.readFile(path.resolve(this.cwd, filePath)).catch(() => null);
+    return encodingOf(...await Promise.all([onDisk, blob('HEAD'), blob('')]));
+  }
+
+  /** Writes edited text to the working tree in the file's own encoding. */
+  async writeWorkingFile(filePath: string, content: string): Promise<void> {
+    const bytes = encodeText(content, await this.getTextEncoding(filePath));
+    await fs.promises.writeFile(path.resolve(this.cwd, filePath), bytes);
   }
 
   async getRepoRoot(): Promise<string> {
@@ -169,16 +151,7 @@ export class GitService {
   }
 
   async getGitDir(): Promise<string> {
-    try {
-      const out = await this.exec(['rev-parse', '--git-dir']);
-      const dir = out.trim();
-      if (path.isAbsolute(dir)) return dir;
-      const root = await this.getRepoRoot();
-      return path.resolve(root, dir);
-    } catch {
-      const root = await this.getRepoRoot();
-      return path.join(root, '.git');
-    }
+    return gitDirOf(this.cwd);
   }
 
   async removeIndexLock(): Promise<boolean> {
@@ -195,8 +168,35 @@ export class GitService {
     }
   }
 
-  async abortOperation(op: 'merge' | 'rebase' | 'cherry-pick' | 'revert'): Promise<void> {
+  async abortOperation(op: GitOperation): Promise<void> {
     await this.exec([op, '--abort']);
+  }
+
+  /**
+   * Continues a rebase, cherry-pick or revert after its conflicts were resolved.
+   * A merge is finished by committing instead.
+   */
+  async continueOperation(): Promise<{ operation: GitOperation | null; success: boolean; error?: string }> {
+    const operation = operationInProgress(this.cwd);
+    if (operation === 'rebase') {
+      return { operation, ...await new RebaseHandler(this.cwd).continueRebase() };
+    }
+    if (operation !== 'cherry-pick' && operation !== 'revert') {
+      return { operation, success: false, error: 'There is no rebase, cherry-pick or revert to continue.' };
+    }
+    const env = { GIT_EDITOR: 'true' };
+    try {
+      await this.run([operation, '--continue'], { env });
+      return { operation, success: true };
+    } catch (err: any) {
+      // The resolution equals what is already there, so this commit has nothing left to add
+      if (/is now empty|nothing to commit/i.test(`${err.stdout}${err.stderr}`)) {
+        await this.run([operation, '--skip'], { env });
+        return { operation, success: true };
+      }
+      const hasConflicts = (await this.getUnmergedFiles()).length > 0;
+      return { operation, success: false, error: hasConflicts ? 'conflict' : err.stderr || err.message };
+    }
   }
 
   async getCurrentUser(): Promise<{ name: string; email: string }> {
@@ -255,13 +255,20 @@ export class GitService {
     return commitOps.commitFiles(this.asCommitContext(), message, filesToStage, amend);
   }
 
-  async commitAndPush(message: string, filesToStage?: string[], amend = false): Promise<string> {
-    await this.commitFiles(message, filesToStage, amend);
-    return await this.push();
-  }
-
-  async commit(message: string): Promise<void> {
-    await this.exec(['commit', '-m', message]);
+  /** Commits only these files and leaves everything else that is staged as it is. */
+  async commitOnly(message: string, paths: string[]): Promise<void> {
+    await this.stageFiles(paths);
+    if (operationInProgress(this.cwd)) {
+      // Git refuses to commit a selection of files in the middle of a merge
+      await this.exec(['commit', '-m', message]);
+      return;
+    }
+    const status = await this.getStatus();
+    const renamedFrom = status.filter(s => s.x === 'R' && s.origPath && paths.includes(s.path)).map(s => s.origPath!);
+    await this.run(
+      ['--literal-pathspecs', 'commit', '-m', message, '--only', '--pathspec-from-file=-', '--pathspec-file-nul'],
+      { input: [...paths, ...renamedFrom].join('\0') },
+    );
   }
 
   async showFileAtCommit(hash: string, filePath: string): Promise<string> {
@@ -273,7 +280,9 @@ export class GitService {
   }
 
   async getLogRange(base: string, head = 'HEAD'): Promise<Commit[]> {
-    return this.getLog({ all: false, branch: `${base}..${head}` });
+    // The order and selection `git rebase` itself uses
+    const branch = base === '--root' ? head : `${base}..${head}`;
+    return this.getLog({ all: false, branch, order: 'topo', noMerges: true });
   }
 
   // --- Branch & Remote Operations ---
@@ -336,8 +345,116 @@ export class GitService {
     if (depth && depth > 0) {
       args.push(`--depth=${depth}`);
     }
-    args.push(remote, `refs/heads/${branchName}:refs/remotes/${remote}/${branchName}`);
+    args.push(remote, `+refs/heads/${branchName}:refs/remotes/${remote}/${branchName}`);
     return this.exec(args, 100 * 1024 * 1024, 1, 900000, signal);
+  }
+
+  /**
+   * Fetches with a user name and token, and optionally hands them to git's credential helper
+   * (keychain, credential manager). They never go into the config or a command line.
+   * Returns whether they were saved; if not, they work until the window closes.
+   */
+  async fetchWithCredentials(
+    remote: string, remoteUrl: string, username: string | undefined, secret: string, remember: boolean,
+  ): Promise<boolean> {
+    if (!/^https?:\/\//.test(remoteUrl)) {
+      await this.run(['fetch', remote, '--prune']);
+      return false;
+    }
+    const url = new URL(remoteUrl);
+    const user = username || decodeURIComponent(url.username) || 'oauth2';
+    // Earlier versions stored the token in the URL, where it would win over the new one
+    const storedUrl = await this.getRemoteUrl(remote);
+    const hadSecret = /^https?:\/\/[^/@]*:[^/@]*@/.test(storedUrl);
+    if (hadSecret) {
+      const clean = new URL(storedUrl);
+      clean.username = '';
+      clean.password = '';
+      await this.exec(['remote', 'set-url', remote, clean.toString()]);
+    }
+    const env = { JETGIT_USER: user, JETGIT_SECRET: secret };
+    const useThisLogin = [
+      '-c', 'http.timeout=15',
+      '-c', 'credential.helper=', // ignore saved ones, they are what failed
+      '-c', 'credential.helper=!f() { test "$1" = get && echo "username=$JETGIT_USER" && echo "password=$JETGIT_SECRET"; }; f',
+    ];
+    // Anybody can read a public repository, so fetching from it does not check the login: a wrong one
+    // would replace the one that works. A push is always checked. This only asks, it sends nothing.
+    const check = (address: string) => this.run([
+      ...useThisLogin, 'push', '--dry-run', '--no-verify', '--no-signed', '--no-follow-tags', '--recurse-submodules=no',
+      address, 'HEAD:refs/heads/jetgit-login-check',
+    ], { env, timeout: 20000 });
+    try {
+      await check(loginUrl(remoteUrl)!).catch(err => {
+        const text = gitErrorText(err);
+        const problem = authProblem(text);
+        // Only allowed to read, no commit here yet, or a server without push: the fetch decides
+        if (problem === 'denied') return;
+        if (problem || err?.killed || /unable to access/i.test(text)) throw err;
+      });
+      await this.run([...useThisLogin, 'fetch', remote, '--prune'], { env });
+    } catch (err) {
+      if (hadSecret) await this.exec(['remote', 'set-url', remote, storedUrl]);
+      throw err;
+    }
+    const clean = loginUrl(remoteUrl)!;
+    const helper = remember
+      ? await this.exec(['config', '--get-urlmatch', 'credential.helper', clean]).catch(() => '')
+      : '';
+    if (!helper.trim()) {
+      // Otherwise the push or pull that asked for the login could still not use it
+      keepForSession(this.cwd, clean, user, secret);
+      return false;
+    }
+    forgetSession(this.cwd, clean);
+
+    // Git keeps one login per host. When another remote on this host refuses this one, they are
+    // separate servers (example.com/gitlab and example.com/gitlab-os): give each its own login.
+    const refusing = (await Promise.all((await this.getRemotes()).map(async name => {
+      const other = loginUrl(await this.getRemoteUrl(name));
+      if (!other || other === clean || httpOrigin(other) !== url.origin) return null;
+      const refused = await check(other)
+        .then(() => false, err => authProblem(gitErrorText(err)) === 'refused');
+      return refused ? other : null;
+    }))).filter((other): other is string => other !== null);
+    if (refusing.length > 0) {
+      const separate = (address: string) => this.exec(['config', '--local', `credential.${address}.useHttpPath`, 'true']);
+      for (const other of new Set(refusing)) {
+        const login = await this.lookUpLogin(other); // before git starts looking elsewhere for it
+        await separate(other);
+        if (login) await this.saveLogin(other, login.user, login.secret);
+      }
+      await separate(clean);
+    }
+    await this.saveLogin(clean, user, secret);
+    return true;
+  }
+
+  private async saveLogin(url: string, user: string, secret: string): Promise<void> {
+    await this.run(['credential', 'approve'], { input: `url=${url}\nusername=${user}\npassword=${secret}\n\n` });
+  }
+
+  /** What git would log in with, without ever asking. */
+  private async lookUpLogin(url: string): Promise<{ user: string; secret: string } | undefined> {
+    const answer = await this.run(['-c', 'core.askPass=', 'credential', 'fill'], {
+      input: `url=${url}\n\n`,
+      timeout: 5000,
+      env: { GIT_ASKPASS: '', SSH_ASKPASS: '', GCM_INTERACTIVE: 'never' },
+    }).catch(() => '');
+    const secret = answer.match(/^password=(.+)$/m)?.[1];
+    return secret ? { user: answer.match(/^username=(.*)$/m)?.[1] ?? '', secret } : undefined;
+  }
+
+  /** The user git would log in to a remote as without asking. The secret is never returned. */
+  async savedLogin(remote: string): Promise<SavedLogin | undefined> {
+    const url = await this.getRemoteUrl(remote);
+    const clean = loginUrl(url);
+    if (!clean) return undefined;
+    const current = sessionUser(this.cwd, clean);
+    if (new URL(url).password) return { username: decodeURIComponent(new URL(url).username), keptIn: 'url' }; // git tries this first
+    if (current) return { username: current, keptIn: 'session' };
+    const login = await this.lookUpLogin(url);
+    return login && { username: login.user, keptIn: 'git' };
   }
 
   async getTags(): Promise<TagInfo[]> {
@@ -404,6 +521,10 @@ export class GitService {
     return branchOps.getPushInfo(this.asBranchContext(), targetBranch);
   }
 
+  async getPushTarget(branch: string): Promise<{ remote: string; branch: string }> {
+    return branchOps.getPushTarget(this.asBranchContext(), branch);
+  }
+
   async push(
     branch?: string,
     force = false,
@@ -449,15 +570,11 @@ export class GitService {
         }
       }
 
-      await execFileAsync('git', [
+      await runGit(this.cwd, [
         '-c', 'http.timeout=3',
         '-c', 'ssh.connectTimeout=3',
         'ls-remote', '--heads', remoteName, 'HEAD'
-      ], {
-        cwd: this.cwd,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-        timeout: timeoutMs,
-      });
+      ], { timeout: timeoutMs });
       return { reachable: true, latency: Date.now() - start };
     } catch {
       return { reachable: false, latency: 999999 };
@@ -472,16 +589,14 @@ export class GitService {
     successful: string[];
     failed: string[];
     skipped: string[];
-    needsAuth: { remote: string; url: string; host: string }[];
+    needsAuth: { remote: string; error: any }[];
   }> {
     const remotes = await this.getRemotes();
     if (!remotes || remotes.length === 0) {
       return { successful: [], failed: [], skipped: [], needsAuth: [] };
     }
 
-    const needsAuth: { remote: string; url: string; host: string }[] = [];
-    const isAuthError = (msg: string) =>
-      /terminal prompts disabled|could not read Username|Authentication failed|HTTP 401|Access denied|not authorized/i.test(msg);
+    const needsAuth: { remote: string; error: any }[] = [];
 
     if (remotes.length === 1) {
       const r = remotes[0];
@@ -496,11 +611,8 @@ export class GitService {
       } catch (err: any) {
         if (err?.name === 'AbortError' || signal?.aborted) throw err;
         const msg = err?.message || '';
-        if (isAuthError(msg)) {
-          const url = await this.getRemoteUrl(r);
-          let host = r;
-          try { if (url) host = new URL(url).host; } catch {}
-          needsAuth.push({ remote: r, url, host });
+        if (authProblem(msg)) {
+          needsAuth.push({ remote: r, error: err });
         }
         return { successful: [], failed: [r], skipped: [], needsAuth };
       }
@@ -555,11 +667,8 @@ export class GitService {
       } catch (err: any) {
         if (err?.name === 'AbortError' || signal?.aborted) throw err;
         const msg = err?.message || '';
-        if (isAuthError(msg)) {
-          const url = await this.getRemoteUrl(item.remote);
-          let host = item.remote;
-          try { if (url) host = new URL(url).host; } catch {}
-          needsAuth.push({ remote: item.remote, url, host });
+        if (authProblem(msg)) {
+          needsAuth.push({ remote: item.remote, error: err });
         }
         failed.push(item.remote);
       }
@@ -575,7 +684,7 @@ export class GitService {
     successful: string[];
     failed: string[];
     skipped: string[];
-    needsAuth: { remote: string; url: string; host: string }[];
+    needsAuth: { remote: string; error: any }[];
   }> {
     return this.smartFetchAll(onRemoteSuccess, undefined, signal);
   }
@@ -590,28 +699,39 @@ export class GitService {
     if (options?.noFastForward) {
       args.push('--no-ff');
     }
-    args.push(branch);
+    const ref = await this.branchNotTag(branch);
+    if (ref !== branch) {
+      args.push('-m', `Merge branch '${branch}'`);
+    }
+    args.push(ref);
     return this.exec(args);
   }
 
   async rebase(onto: string): Promise<string> {
-    return this.exec(['rebase', onto]);
+    return this.exec(['rebase', await this.branchNotTag(onto)]);
+  }
+
+  /** Git prefers the tag when a tag and a branch have the same name; the user picked the branch. */
+  private async branchNotTag(name: string): Promise<string> {
+    const exists = (ref: string) => this.exec(['show-ref', '--verify', '--quiet', ref]).then(() => true, () => false);
+    if (!(await exists(`refs/tags/${name}`))) return name;
+    for (const ref of [`refs/heads/${name}`, `refs/remotes/${name}`]) {
+      if (await exists(ref)) return ref;
+    }
+    return name;
+  }
+
+  /** The base for an interactive rebase that includes the given commit. */
+  async getRebaseBase(hash: string): Promise<string> {
+    return this.exec(['rev-parse', '--verify', '--quiet', `${hash}^`]).then(out => out.trim(), () => '--root');
+  }
+
+  async isInCurrentBranch(hash: string): Promise<boolean> {
+    return this.exec(['merge-base', '--is-ancestor', hash, 'HEAD']).then(() => true, () => false);
   }
 
   async getDiffFiles(branch: string): Promise<FileChange[]> {
-    const output = await this.exec(['diff', '--name-status', '-M', branch]);
-    const changes: FileChange[] = [];
-    for (const line of output.split('\n')) {
-      if (!line.trim()) continue;
-      const parts = line.split('\t');
-      const status = parts[0][0];
-      if (parts.length === 3) {
-        changes.push({ status, path: parts[2], oldPath: parts[1] });
-      } else {
-        changes.push({ status, path: parts[1] });
-      }
-    }
-    return changes;
+    return parseNameStatus(await this.exec(['diff', '--name-status', '-M', '-z', branch]));
   }
 
   async cherryPick(hash: string): Promise<string> {
@@ -667,7 +787,8 @@ export class GitService {
   }
 
   async stageFileContent(filePath: string, content: string): Promise<void> {
-    return stagingOps.stageFileContent(this.asStagingContext(), filePath, content);
+    const bytes = encodeText(content, await this.getTextEncoding(filePath));
+    return stagingOps.stageFileContent(this.asStagingContext(), filePath, bytes);
   }
 
   async unstageFile(filePath: string): Promise<void> {
@@ -682,8 +803,13 @@ export class GitService {
     return stagingOps.rollbackFiles(this.asStagingContext(), paths);
   }
 
-  async getFileDiff(filePath: string): Promise<string> {
-    return stagingOps.getFileDiff(this.asStagingContext(), filePath);
+  async getFileDiff(filePath: string, encoding: TextEncoding = 'utf8'): Promise<string> {
+    return stagingOps.getFileDiff(this.asStagingContext(), filePath, encoding);
+  }
+
+  async getStagedFileDiff(filePath: string, encoding: TextEncoding = 'utf8'): Promise<string> {
+    const out = await this.execBuffer(['--literal-pathspecs', 'diff', '--cached', '--', filePath]).catch(() => null);
+    return out?.toString(encoding) ?? '';
   }
 
   async applyHunkPatch(patchContent: string, reverse = false): Promise<string> {
@@ -696,30 +822,6 @@ export class GitService {
     } catch {
       return '';
     }
-  }
-
-  async setAssumeUnchanged(paths: string[], assume: boolean): Promise<void> {
-    if (!paths || paths.length === 0) return;
-    const flag = assume ? '--assume-unchanged' : '--no-assume-unchanged';
-    try {
-      await this.exec(['update-index', flag, '--', ...paths]);
-    } catch {}
-  }
-
-  async unmaskAllAssumeUnchanged(): Promise<void> {
-    try {
-      const out = await this.exec(['ls-files', '-v']);
-      const masked: string[] = [];
-      for (const line of out.split('\n')) {
-        if (/^[a-z]\s+/.test(line)) {
-          const p = line.replace(/^[a-z]\s+/, '').trim();
-          if (p) masked.push(p);
-        }
-      }
-      if (masked.length > 0) {
-        await this.exec(['update-index', '--no-assume-unchanged', '--', ...masked]);
-      }
-    } catch {}
   }
 
   // --- Conflict Operations ---
@@ -793,6 +895,8 @@ export class GitService {
     return {
       cwd: this.cwd,
       exec: (args, mb, retries) => this.exec(args, mb, retries),
+      run: (args, options) => this.run(args, options),
+      execBuffer: (args) => this.execBuffer(args),
       getStatus: () => this.getStatus(),
     };
   }

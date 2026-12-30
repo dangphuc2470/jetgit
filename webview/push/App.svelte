@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { postMessage, onMessage } from "$shared/vscodeApi";
+  import { postMessage, onMessage, handleAuthMessage } from "$shared/vscodeApi";
   import { getFileIcon } from "$shared/fileIcons";
 
   interface PushFile {
@@ -199,6 +199,8 @@
 
   onMount(() => {
     const unsubscribe = onMessage((msg: any) => {
+      if (msg.type === "authSuccess" && msg.payload?.retrying) isPushing = true;
+      if (handleAuthMessage(msg)) return;
       if (msg.type === "updatePushInfo") {
         initFromPushInfo(msg.payload || {});
       } else if (msg.type === "pushFailed") {

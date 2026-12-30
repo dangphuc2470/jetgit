@@ -77,14 +77,7 @@ export class ConflictsDialogPanel {
         ConflictsDialogPanel.viewType,
         'Resolve Conflicts',
         vscode.ViewColumn.Active,
-        {
-          enableScripts: true,
-          retainContextWhenHidden: true,
-          localResourceRoots: [
-            vscode.Uri.joinPath(extensionUri, 'dist', 'webview'),
-            vscode.Uri.joinPath(extensionUri, 'resources'),
-          ],
-        },
+        { ...ConflictsDialogPanel.webviewOptions(extensionUri), retainContextWhenHidden: true },
       );
 
       ConflictsDialogPanel.currentPanel = new ConflictsDialogPanel(
@@ -99,6 +92,31 @@ export class ConflictsDialogPanel {
       vscode.window.showErrorMessage(`Failed to open Conflicts dialog: ${err?.message || err}`);
       return undefined;
     }
+  }
+
+  /** Fills the window that VS Code opens again after a reload, or closes it when nothing is left to resolve. */
+  static async restore(
+    panel: vscode.WebviewPanel,
+    extensionUri: vscode.Uri,
+    gitService: GitService,
+  ): Promise<void> {
+    const conflictInfo = await gitService.getConflictInfo().catch(() => undefined);
+    if (ConflictsDialogPanel.currentPanel || !conflictInfo?.conflicts.length) {
+      panel.dispose();
+      return;
+    }
+    panel.webview.options = ConflictsDialogPanel.webviewOptions(extensionUri);
+    ConflictsDialogPanel.currentPanel = new ConflictsDialogPanel(panel, extensionUri, gitService, conflictInfo);
+  }
+
+  private static webviewOptions(extensionUri: vscode.Uri): vscode.WebviewOptions {
+    return {
+      enableScripts: true,
+      localResourceRoots: [
+        vscode.Uri.joinPath(extensionUri, 'dist', 'webview'),
+        vscode.Uri.joinPath(extensionUri, 'resources'),
+      ],
+    };
   }
 
   public async refresh(): Promise<void> {
@@ -136,6 +154,11 @@ export class ConflictsDialogPanel {
       }
       case 'close': {
         this.dispose();
+        break;
+      }
+      case 'continueOperation': {
+        this.dispose();
+        await vscode.commands.executeCommand('jetgit.continueOperation');
         break;
       }
       case 'acceptYours': {

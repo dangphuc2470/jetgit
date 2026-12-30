@@ -140,12 +140,12 @@
   function getGroupCheckState(groupFiles: CommitFile[]) {
     if (groupFiles.length === 0) return { checked: false, indeterminate: false };
     const anyPartiallyStaged = groupFiles.some(
-      (f: any) => f.partiallyStaged || (f.totalChanges > 0 && f.stagedChanges > 0 && f.stagedChanges < f.totalChanges)
+      (f) => f.partiallyStaged
     );
     const allChecked = groupFiles.every((f) => checkedFiles.has(f.path) || (f.staged && !f.partiallyStaged));
     const someChecked =
       anyPartiallyStaged ||
-      (!allChecked && groupFiles.some((f: any) => checkedFiles.has(f.path) || f.staged || f.stagedChanges > 0));
+      (!allChecked && groupFiles.some((f) => checkedFiles.has(f.path) || f.staged));
     return {
       checked: allChecked,
       indeterminate: someChecked && !allChecked,
@@ -165,7 +165,7 @@
 
 {#snippet fileItem(file: CommitFile, inTree: boolean)}
   {@const isSelected = selectedFile === file.path}
-  {@const isPartiallyStaged = file.partiallyStaged || ((file as any).totalChanges > 0 && (file as any).stagedChanges > 0 && (file as any).stagedChanges < (file as any).totalChanges)}
+  {@const isPartiallyStaged = Boolean(file.partiallyStaged)}
   {@const isChecked = !isPartiallyStaged && (checkedFiles.has(file.path) || (file.staged && !isPartiallyStaged))}
   {@const nameColorClass = file.isUntracked || file.status === '?'
     ? 'name-unversioned'
@@ -213,7 +213,7 @@
       <span class="file-dir">{file.dir}</span>
     {/if}
     {#if isPartiallyStaged}
-      <span class="file-changes-badge">{(file as any).stagedChanges} of {(file as any).totalChanges} changes</span>
+      <span class="file-changes-badge">{(file.stagedChanges ?? 0) < (file.totalChanges ?? 0) ? `${file.stagedChanges} of ${file.totalChanges} changes` : 'partly staged'}</span>
     {/if}
   </div>
 {/snippet}

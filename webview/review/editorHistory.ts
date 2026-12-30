@@ -2,6 +2,34 @@ import { state, runtime, undoStack, redoStack, MAX_HISTORY } from './state';
 import { DiffBlock } from './types';
 
 let saveTimer: any = null;
+let unansweredSaves = 0;
+let lastSaveAt = 0;
+
+function countSave(): void {
+  // A save that failed is never answered
+  if (Date.now() - lastSaveAt > 5000) unansweredSaves = 0;
+  lastSaveAt = Date.now();
+  unansweredSaves++;
+}
+
+export function saveAnswered(): void {
+  unansweredSaves = Math.max(0, unansweredSaves - 1);
+}
+
+/** Whether the text on the screen is newer than the last answer from the extension. */
+export function hasUnsavedText(): boolean {
+  return saveTimer !== null || (unansweredSaves > 0 && Date.now() - lastSaveAt < 5000);
+}
+
+/** Saves typed text now, before another file takes its place. */
+export function flushQueuedSave(vscode: any): void {
+  if (saveTimer !== null) triggerSave(vscode);
+}
+
+function cancelQueuedSave(): void {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+}
 
 export function pushHistoryState(content: string, scrollY?: number): void {
   if (!content) return;
@@ -20,6 +48,8 @@ export function pushHistoryState(content: string, scrollY?: number): void {
 
 export function performUndo(vscode: any): void {
   if (state.readOnly || undoStack.length === 0) return;
+  cancelQueuedSave();
+  countSave();
   const curContent = state.currentLines.join('\n');
   const prevState = undoStack.pop()!;
   const rightPane = document.querySelector('.editor-pane.right-pane');
@@ -45,6 +75,8 @@ export function performUndo(vscode: any): void {
 
 export function performRedo(vscode: any): void {
   if (state.readOnly || redoStack.length === 0) return;
+  cancelQueuedSave();
+  countSave();
   const curContent = state.currentLines.join('\n');
   const nextState = redoStack.pop()!;
   const rightPane = document.querySelector('.editor-pane.right-pane');
@@ -78,6 +110,7 @@ export function triggerSave(vscode: any, focusLine?: number | null, focusOffset?
   if (rightPane) {
     runtime.savedScrollTop = rightPane.scrollTop;
   }
+  countSave();
   const newContent = state.currentLines.join('\n');
   state.currentContent = newContent;
   vscode.postMessage({
@@ -91,9 +124,12 @@ export function triggerSave(vscode: any, focusLine?: number | null, focusOffset?
   });
 }
 
-export function queueDebouncedSave(vscode: any, focusLine?: number | null, focusOffset?: number | null): void {
+export function queueDebouncedSave(
+  vscode: any, focusLine?: number | null, focusOffset?: number | null, onSave?: () => void,
+): void {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
+    onSave?.();
     triggerSave(vscode, focusLine, focusOffset);
   }, 1200);
 }

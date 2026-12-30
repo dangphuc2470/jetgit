@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { GitService } from './git/gitService';
-import { RebaseHandler } from './git/rebaseHandler';
 import { GraphViewProvider } from './views/graphPanel';
 import { CommitViewProvider } from './views/commitPanel';
 import { CommitReviewPanel } from './views/commitReviewPanel';
@@ -17,6 +16,7 @@ import { BlameDecorationProvider } from './providers/blameDecorations';
 import { MergeProvider } from './providers/mergeProvider';
 import { GitContentProvider } from './providers/gitContentProvider';
 import {
+  continueOperation,
   handleCheckoutWithConflictResolution,
   handleMergeWithConflictResolution,
   handleRebaseWithConflictResolution,
@@ -39,7 +39,6 @@ export function activate(context: vscode.ExtensionContext): void {
   log.appendLine(`Workspace root: ${workspaceRoot}`);
 
   const gitService = new GitService(workspaceRoot);
-  const rebaseHandler = new RebaseHandler(workspaceRoot);
 
   // --- Git Content Provider (for diff views) ---
   const gitContentProvider = new GitContentProvider(gitService);
@@ -100,7 +99,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(blameProvider);
 
   // --- Merge Provider ---
-  const mergeProvider = new MergeProvider(gitService, workspaceRoot);
+  const mergeProvider = new MergeProvider(gitService);
   context.subscriptions.push(mergeProvider);
 
   // --- Commands ---
@@ -127,17 +126,23 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  // Toggle Blame
+  // Blame: the menus pass the file (`uri`, or `{ uri }` from the line numbers), the command palette passes nothing
+  const setBlame = (on?: boolean) => (target?: vscode.Uri | { uri?: vscode.Uri }) => {
+    const uri = target instanceof vscode.Uri ? target : target?.uri;
+    const active = vscode.window.activeTextEditor;
+    const editor = !uri || active?.document.uri.toString() === uri.toString()
+      ? active
+      : vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === uri.toString());
+    if (editor) {
+      blameProvider.toggle(editor, on);
+    } else {
+      vscode.window.showWarningMessage('No active text editor for blame.');
+    }
+  };
   context.subscriptions.push(
-    vscode.commands.registerCommand('jetgit.toggleBlame', () => {
-      const editor = vscode.window.activeTextEditor;
-      if (editor) {
-        log.appendLine(`Toggling blame on ${editor.document.uri.fsPath}`);
-        blameProvider.toggle(editor);
-      } else {
-        vscode.window.showWarningMessage('No active text editor for blame.');
-      }
-    }),
+    vscode.commands.registerCommand('jetgit.toggleBlame', setBlame()),
+    vscode.commands.registerCommand('jetgit.showBlame', setBlame(true)),
+    vscode.commands.registerCommand('jetgit.hideBlame', setBlame(false)),
   );
 
   // Interactive Rebase
@@ -150,7 +155,7 @@ export function activate(context: vscode.ExtensionContext): void {
         });
       }
       if (!baseHash) return;
-      RebasePanel.createOrShow(context.extensionUri, gitService, rebaseHandler, baseHash);
+      RebasePanel.createOrShow(context.extensionUri, gitService, baseHash);
     }),
   );
 
@@ -242,10 +247,32 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
+  // Without these, VS Code keeps the floating windows after a reload but leaves them empty
+  context.subscriptions.push(
+    vscode.window.registerWebviewPanelSerializer(ConflictsDialogPanel.viewType, {
+      deserializeWebviewPanel: panel => ConflictsDialogPanel.restore(panel, context.extensionUri, gitService),
+    }),
+    vscode.window.registerWebviewPanelSerializer(MergeEditorPanel.viewType, {
+      deserializeWebviewPanel: (panel, state) =>
+        MergeEditorPanel.restore(panel, state, context.extensionUri, gitService),
+    }),
+    // The commits to push may have changed since: the dialog is opened again when needed
+    vscode.window.registerWebviewPanelSerializer(PushDialogPanel.viewType, {
+      deserializeWebviewPanel: async panel => panel.dispose(),
+    }),
+  );
+
   // Merge conflict resolution (Floating Window)
   context.subscriptions.push(
     vscode.commands.registerCommand('jetgit.resolveConflicts', async () => {
       await ConflictsDialogPanel.createOrShow(context.extensionUri, gitService);
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('jetgit.continueOperation', async () => {
+      await continueOperation(gitService);
+      commitViewProvider.refresh();
     }),
   );
 
@@ -306,6 +333,10 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand('jetgit.refreshCommit', () => commitViewProvider.refresh()),
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('jetgit.refreshChangelists', () => {
       changelistTree.refresh();
     }),
@@ -324,9 +355,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const onGitChange = debounce(() => {
     log.appendLine('Git change detected — refreshing views...');
     branchTree.refresh();
+    changelistTree.syncChangelists();
     graphViewProvider.refresh();
     commitViewProvider.refresh();
     mergeProvider.refresh();
+    void blameProvider.onRepoChange();
     if (CommitReviewPanel.currentPanel) {
       CommitReviewPanel.currentPanel.refresh();
     }

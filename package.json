@@ -64,7 +64,10 @@
     "onCommand:jetgit.toggleBlame",
     "onView:jetgit.commitView",
     "onView:jetgit.branches",
-    "onView:jetgit.changelists"
+    "onView:jetgit.changelists",
+    "onWebviewPanel:jetgit.conflictsDialogWindow",
+    "onWebviewPanel:jetgit.mergeEditor",
+    "onWebviewPanel:jetgit.pushDialogWindow"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -111,6 +114,59 @@
           "type": "boolean",
           "default": false,
           "description": "Always create a merge commit even if the merge resolved as a fast-forward (--no-ff)."
+        },
+        "jetgit.blame.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show who last changed each line in a column before the code, in every file. The command 'Toggle Git Blame' changes it for one file."
+        },
+        "jetgit.blame.colors": {
+          "type": "string",
+          "enum": [
+            "age",
+            "author",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Colors from the oldest commit of the file to the newest.",
+            "One color per author.",
+            "No colors."
+          ],
+          "default": "age",
+          "description": "Colors of the blame column."
+        },
+        "jetgit.blame.nameWidth": {
+          "type": "string",
+          "enum": [
+            "fit",
+            "fixed"
+          ],
+          "enumDescriptions": [
+            "As wide as the longest name in the file.",
+            "Always the width set in 'jetgit.blame.nameLength'."
+          ],
+          "default": "fit",
+          "description": "Width of the names in the blame column."
+        },
+        "jetgit.blame.nameLength": {
+          "type": "number",
+          "default": 12,
+          "minimum": 3,
+          "maximum": 60,
+          "description": "Characters for the name when 'jetgit.blame.nameWidth' is 'fixed'."
+        },
+        "jetgit.blame.ellipsis": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "enumDescriptions": [
+            "Cut the start of the name: …hip Dang.",
+            "Cut the end of the name: Hiep Pha…"
+          ],
+          "default": "right",
+          "description": "Where the ellipsis goes in a name that is too long for the blame column."
         }
       }
     },
@@ -132,6 +188,11 @@
     },
     "commands": [
       {
+        "command": "jetgit.continueOperation",
+        "title": "Continue Rebase / Cherry-Pick / Revert",
+        "category": "JetGit"
+      },
+      {
         "command": "jetgit.openCommit",
         "title": "Open Commit Tool Window",
         "category": "JetGit",
@@ -145,7 +206,17 @@
       },
       {
         "command": "jetgit.toggleBlame",
-        "title": "Toggle Blame Annotations",
+        "title": "Toggle Git Blame",
+        "category": "JetGit"
+      },
+      {
+        "command": "jetgit.showBlame",
+        "title": "Show Git Blame",
+        "category": "JetGit"
+      },
+      {
+        "command": "jetgit.hideBlame",
+        "title": "Hide Git Blame",
         "category": "JetGit"
       },
       {
@@ -273,11 +344,46 @@
         {
           "id": "jetgit.changelists",
           "name": "Changelists",
-          "when": "scmProviderCount > 0"
+          "visibility": "collapsed",
+          "when": "workspaceFolderCount > 0"
         }
       ]
     },
     "menus": {
+      "commandPalette": [
+        {
+          "command": "jetgit.showBlame",
+          "when": "false"
+        },
+        {
+          "command": "jetgit.hideBlame",
+          "when": "false"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "jetgit.showBlame",
+          "when": "resourceScheme == file && !isInDiffEditor && resourcePath not in jetgit.blamePaths",
+          "group": "jetgit@1"
+        },
+        {
+          "command": "jetgit.hideBlame",
+          "when": "resourceScheme == file && !isInDiffEditor && resourcePath in jetgit.blamePaths",
+          "group": "jetgit@1"
+        }
+      ],
+      "editor/lineNumber/context": [
+        {
+          "command": "jetgit.showBlame",
+          "when": "resourceScheme == file && !isInDiffEditor && resourcePath not in jetgit.blamePaths",
+          "group": "jetgit@1"
+        },
+        {
+          "command": "jetgit.hideBlame",
+          "when": "resourceScheme == file && !isInDiffEditor && resourcePath in jetgit.blamePaths",
+          "group": "jetgit@1"
+        }
+      ],
       "view/title": [
         {
           "command": "jetgit.refreshBranches",

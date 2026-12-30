@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
-import { GitService, type Commit } from '../git/gitService';
+import { GitService } from '../git/gitService';
 import { RebaseHandler, type RebaseTodoItem } from '../git/rebaseHandler';
 import { RebaseToExtensionMessage, ExtensionToRebaseMessage } from '../shared/protocol';
 import { getJetGitSettings } from '../utils/settings';
+import { showRebaseStopped } from './graphActions/conflictResolution';
 
 export class RebasePanel {
   public static currentPanel: RebasePanel | undefined;
@@ -15,7 +16,6 @@ export class RebasePanel {
     panel: vscode.WebviewPanel,
     private extensionUri: vscode.Uri,
     private gitService: GitService,
-    private rebaseHandler: RebaseHandler,
     private baseHash: string,
   ) {
     this.panel = panel;
@@ -42,11 +42,12 @@ export class RebasePanel {
   static createOrShow(
     extensionUri: vscode.Uri,
     gitService: GitService,
-    rebaseHandler: RebaseHandler,
     baseHash: string,
   ): void {
     if (RebasePanel.currentPanel) {
       RebasePanel.currentPanel.panel.reveal();
+      RebasePanel.currentPanel.baseHash = baseHash;
+      RebasePanel.currentPanel.loadCommits();
       return;
     }
     const panel = vscode.window.createWebviewPanel(
@@ -62,7 +63,7 @@ export class RebasePanel {
       },
     );
     RebasePanel.currentPanel = new RebasePanel(
-      panel, extensionUri, gitService, rebaseHandler, baseHash,
+      panel, extensionUri, gitService, baseHash,
     );
   }
 
@@ -77,6 +78,7 @@ export class RebasePanel {
           hash: c.hash,
           abbreviatedHash: c.abbreviatedHash,
           subject: c.subject,
+          body: c.body,
           author: c.author,
           authorDate: c.authorDate,
         })),
@@ -104,7 +106,7 @@ export class RebasePanel {
         const todoItems: RebaseTodoItem[] = msg.payload;
         this.panel.webview.postMessage({ type: 'rebaseStarted' });
 
-        const result = await this.rebaseHandler.executeRebase(this.baseHash, todoItems);
+        const result = await new RebaseHandler(this.gitService.getCwd()).executeRebase(this.baseHash, todoItems);
 
         if (result.success) {
           vscode.window.showInformationMessage('Rebase completed successfully.');
@@ -119,6 +121,9 @@ export class RebasePanel {
             }
           });
           this.panel.dispose();
+        } else if (result.error === 'stopped') {
+          showRebaseStopped(this.gitService);
+          this.panel.dispose();
         } else {
           vscode.window.showErrorMessage(`Rebase failed: ${result.error}`);
           this.panel.webview.postMessage({
@@ -130,7 +135,7 @@ export class RebasePanel {
       }
       case 'abort': {
         try {
-          await this.rebaseHandler.abortRebase();
+          await new RebaseHandler(this.gitService.getCwd()).abortRebase();
           vscode.window.showInformationMessage('Rebase aborted.');
         } catch {
           // Not in a rebase — that's fine

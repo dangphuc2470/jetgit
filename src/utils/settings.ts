@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { BlameColors } from '../providers/blameColumn';
 
 export interface AdvancedActionsSettings {
   fetchBranch: boolean;
@@ -18,6 +19,10 @@ export interface JetGitSettings {
   merge: {
     noFastForward: boolean;
   };
+  blame: {
+    enabled: boolean;
+    colors: BlameColors;
+  };
 }
 
 export const DEFAULT_JETGIT_SETTINGS: JetGitSettings = {
@@ -35,6 +40,10 @@ export const DEFAULT_JETGIT_SETTINGS: JetGitSettings = {
   },
   merge: {
     noFastForward: false,
+  },
+  blame: {
+    enabled: false,
+    colors: 'age',
   },
 };
 
@@ -76,6 +85,10 @@ export function getJetGitSettings(): JetGitSettings {
         DEFAULT_JETGIT_SETTINGS.merge.noFastForward,
       ),
     },
+    blame: {
+      enabled: cfg.get<boolean>('blame.enabled', DEFAULT_JETGIT_SETTINGS.blame.enabled),
+      colors: cfg.get<BlameColors>('blame.colors', DEFAULT_JETGIT_SETTINGS.blame.colors),
+    },
   };
 }
 
@@ -98,6 +111,8 @@ export async function resetAllJetGitSettings(): Promise<void> {
     'ui.advanced.fetchBranchShallow',
     'ui.advanced.trackIntoCurrent',
     'merge.noFastForward',
+    'blame.enabled',
+    'blame.colors',
   ];
   const cfg = vscode.workspace.getConfiguration('jetgit');
   for (const key of keys) {

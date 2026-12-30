@@ -18,6 +18,10 @@
     merge: {
       noFastForward: boolean;
     };
+    blame: {
+      enabled: boolean;
+      colors: string;
+    };
   }
 
   type AdvancedActionKey = "fetchBranch" | "fetchBranchShallow" | "trackIntoCurrent";
@@ -37,6 +41,10 @@
     },
     merge: {
       noFastForward: false,
+    },
+    blame: {
+      enabled: false,
+      colors: "age",
     },
   });
 
@@ -95,6 +103,16 @@
   function toggleNoFf(checked: boolean) {
     settings.merge.noFastForward = checked;
     updateSetting("merge.noFastForward", checked);
+  }
+
+  function toggleBlame(checked: boolean) {
+    settings.blame.enabled = checked;
+    updateSetting("blame.enabled", checked);
+  }
+
+  function setBlameColors(colors: string) {
+    settings.blame.colors = colors;
+    updateSetting("blame.colors", colors);
   }
 </script>
 
@@ -194,6 +212,43 @@
           {/if}
         </div>
       </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Git Blame</h2>
+        <span class="section-hint">See who last changed each line. Hover over the column for the commit.</span>
+      </div>
+
+      <label class="setting-row clickable">
+        <div class="setting-info">
+          <div class="setting-label">Show blame in every file</div>
+          <div class="setting-desc">Adds a column with the date and author before the code. For one file only, right-click its line numbers.</div>
+        </div>
+        <div class="toggle-wrap">
+          <input
+            type="checkbox"
+            checked={settings.blame.enabled}
+            onchange={(e) => toggleBlame((e.currentTarget as HTMLInputElement).checked)}
+          />
+        </div>
+      </label>
+
+      <label class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label">Colors</div>
+          <div class="setting-desc">By age goes from orange for the oldest commit to gray for the newest, like Android Studio.</div>
+        </div>
+        <select
+          class="select-input"
+          value={settings.blame.colors}
+          onchange={(e) => setBlameColors((e.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="age">By age</option>
+          <option value="author">By author</option>
+          <option value="none">None</option>
+        </select>
+      </label>
     </section>
 
     <section class="card">
@@ -452,6 +507,20 @@
     outline: none;
   }
 
+  .select-input {
+    height: 26px;
+    padding: 0 6px;
+    flex-shrink: 0;
+    background: var(--vscode-dropdown-background, var(--vscode-input-background));
+    color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+
+  .select-input:focus,
   .num-input:focus {
     border-color: var(--vscode-focusBorder);
   }

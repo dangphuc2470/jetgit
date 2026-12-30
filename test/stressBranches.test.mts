@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Repo, ext, ui, fakeWebview, openCommitPanel } from './helpers/jetgit.mts';
+import { Repo, ext, ui, fakeWebview, openCommitPanel, rng } from './helpers/jetgit.mts';
 
 const lines = (n: number, edit: Record<number, string> = {}, eol = '\n') =>
   Array.from({ length: n }, (_, i) => edit[i + 1] ?? `line ${i + 1}`).join(eol) + eol;
@@ -495,4 +495,73 @@ test('blame: uncommitted lines, CRLF and lines that look like blame headers', as
   r.write('b.txt', r.read('b.txt') + 'new\n');
   const { lines: out } = await ext.blame.getBlame(r.dir, 'b.txt');
   assert.deepEqual(out.map((l: any) => l.author), ['Test Dev', 'Test Dev', 'Test Dev', 'Not Committed Yet']);
+});
+
+test('blame: unsaved text is matched with the committed lines', async () => {
+  const r = new Repo();
+  r.commit('base', { 'src/a.txt': 'one\ntwo\n' });
+  const { lines } = await ext.blame.getBlame(path.join(r.dir, 'src'), 'a.txt', { contents: 'one\nnew\ntwo\n' });
+  assert.deepEqual(lines.map((l: any) => /^0+$/.test(l.hash)), [false, true, false]);
+  assert.equal(r.read('src/a.txt'), 'one\ntwo\n');
+});
+
+test('blame column: aligned cells, full dates, colors by age or author', () => {
+  const line = (hash: string, author: string, authorDate: string) => ({ hash: hash.repeat(40), author, authorDate });
+  const lines = [
+    line('a', 'An', '2022-07-07T05:00:00Z'), line('b', 'VIETNAM\\somebody-long-name', '2024-11-17T05:00:00Z'),
+    line('c', 'An', '2026-12-30T05:00:00Z'), line('0', 'Not Committed Yet', '2026-12-31T05:00:00Z'),
+  ];
+  const { cells, blank, uncommitted } = ext.blameStyle(lines, 'age');
+  const age = [...cells.values()] as any[];
+  assert.equal(age.length, 3);
+  assert.equal(new Set([...age, blank, uncommitted].map(c => c.text.length)).size, 1);
+  assert.match(age[0].text, /^.07\/07\/22..An/);
+  assert.equal(blank.text.trim(), '');
+  assert.equal(blank.background, undefined);
+  assert.equal(uncommitted.text.trim(), '');
+  assert.equal(new Set([...age, uncommitted].map(c => c.background)).size, 4);
+  assert.equal(ext.blameStyle(lines, 'none').uncommitted.background, undefined);
+
+  const author = [...ext.blameStyle(lines, 'author').cells.values()] as any[];
+  assert.equal(author[0].background, author[2].background);
+  assert.notEqual(author[0].background, author[1].background);
+  assert.ok([...ext.blameStyle(lines, 'none').cells.values()].every((c: any) => c.background === undefined));
+  assert.equal(ext.blameStyle([], 'age').cells.size, 0);
+});
+
+test('blame column: follows edits without git', () => {
+  const edit = (l1: number, c1: number, l2: number, c2: number, text: string) =>
+    ({ range: { start: { line: l1, character: c1 }, end: { line: l2, character: c2 } }, text });
+  const after = (...edits: any[]) => {
+    const rows = ['a', 'b', 'c', 'd'];
+    const touched = ext.followEdits(rows, edits);
+    return [rows.join(','), touched && [...touched].sort().join(',')];
+  };
+  assert.deepEqual(after(edit(1, 3, 1, 3, 'x')), ['a,b,c,d', undefined], 'typing in a line');
+  assert.deepEqual(after(edit(1, 5, 1, 5, '\n  ')), ['a,b,,c,d', ',b'], 'Enter at the end of a line');
+  assert.deepEqual(after(edit(1, 0, 1, 0, '\n')), ['a,,b,c,d', ',b'], 'Enter at the start of a line');
+  assert.deepEqual(after(edit(1, 0, 2, 0, '')), ['a,c,d', 'b,c'], 'a line cut out');
+  assert.deepEqual(after(edit(1, 5, 2, 0, '')), ['a,b,d', 'b,c'], 'Backspace joins two lines');
+  assert.deepEqual(after(edit(0, 2, 0, 2, '\r\n'), edit(2, 2, 2, 2, '\r\n')), ['a,,b,c,,d', ',a,c'], 'two cursors');
+
+  // Any edits: one row per line, and a line that was not touched keeps its commit
+  const { int } = rng(7);
+  for (let round = 0; round < 400; round++) {
+    const text = Array.from({ length: 1 + int(12) }, (_, i) => String.fromCharCode(65 + i).repeat(5));
+    const rows = text.map(t => t);
+    let now = text;
+    for (let k = 0; k < 6; k++) {
+      const l1 = int(now.length), l2 = Math.min(now.length - 1, l1 + int(3));
+      const c1 = int(now[l1].length + 1), c2 = l1 === l2 ? c1 + int(now[l2].length - c1 + 1) : int(now[l2].length + 1);
+      const insert = ['', 'x', '\n', '\nyy\n', 'z\n'][int(5)];
+      const head = [...now.slice(0, l1), now[l1].slice(0, c1)].join('\n');
+      const tail = [now[l2].slice(c2), ...now.slice(l2 + 1)].join('\n');
+      now = (head + insert + tail).split('\n');
+      ext.followEdits(rows, [edit(l1, c1, l2, c2, insert)]);
+      assert.equal(rows.length, now.length);
+      now.forEach((t, i) => {
+        if (text.includes(t) && now.filter(o => o === t).length === 1) assert.equal(rows[i], t);
+      });
+    }
+  }
 });

@@ -1,4 +1,3 @@
-import { LRUCache } from '../cache';
 import { runGit } from './gitProcess';
 
 export interface BlameLine {
@@ -16,26 +15,16 @@ export interface BlameResult {
   file: string;
 }
 
-const blameCache = new LRUCache<string, BlameResult>(200);
-
-export function invalidateBlameCache(cwd: string, file: string): void {
-  blameCache.delete(`${cwd}:${file}`);
-}
-
-export function clearBlameCache(): void {
-  blameCache.clear();
-}
-
-export async function getBlame(cwd: string, file: string): Promise<BlameResult> {
-  const cacheKey = `${cwd}:${file}`;
-  const cached = blameCache.get(cacheKey);
-  if (cached) return cached;
-
-  const stdout = await runGit(cwd, ['blame', '--line-porcelain', '--', file]);
-  const lines = parseLinePorcelain(stdout.toString('utf8'));
-  const result: BlameResult = { lines, file };
-  blameCache.set(cacheKey, result);
-  return result;
+/** Who last changed each line of a file. `contents` is the unsaved text of the file, if any. */
+export async function getBlame(
+  cwd: string,
+  file: string,
+  options: { contents?: string; signal?: AbortSignal } = {},
+): Promise<BlameResult> {
+  const { contents, signal } = options;
+  const args = ['blame', '--line-porcelain', ...(contents === undefined ? [] : ['--contents', '-']), '--', file];
+  const stdout = await runGit(cwd, args, { input: contents, signal });
+  return { lines: parseLinePorcelain(stdout.toString('utf8')), file };
 }
 
 function parseLinePorcelain(output: string): BlameLine[] {

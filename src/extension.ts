@@ -126,17 +126,23 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  // Toggle Blame
+  // Blame: the menus pass the file (`uri`, or `{ uri }` from the line numbers), the command palette passes nothing
+  const setBlame = (on?: boolean) => (target?: vscode.Uri | { uri?: vscode.Uri }) => {
+    const uri = target instanceof vscode.Uri ? target : target?.uri;
+    const active = vscode.window.activeTextEditor;
+    const editor = !uri || active?.document.uri.toString() === uri.toString()
+      ? active
+      : vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === uri.toString());
+    if (editor) {
+      blameProvider.toggle(editor, on);
+    } else {
+      vscode.window.showWarningMessage('No active text editor for blame.');
+    }
+  };
   context.subscriptions.push(
-    vscode.commands.registerCommand('jetgit.toggleBlame', () => {
-      const editor = vscode.window.activeTextEditor;
-      if (editor) {
-        log.appendLine(`Toggling blame on ${editor.document.uri.fsPath}`);
-        blameProvider.toggle(editor);
-      } else {
-        vscode.window.showWarningMessage('No active text editor for blame.');
-      }
-    }),
+    vscode.commands.registerCommand('jetgit.toggleBlame', setBlame()),
+    vscode.commands.registerCommand('jetgit.showBlame', setBlame(true)),
+    vscode.commands.registerCommand('jetgit.hideBlame', setBlame(false)),
   );
 
   // Interactive Rebase
@@ -338,6 +344,7 @@ export function activate(context: vscode.ExtensionContext): void {
     graphViewProvider.refresh();
     commitViewProvider.refresh();
     mergeProvider.refresh();
+    void blameProvider.onRepoChange();
     if (CommitReviewPanel.currentPanel) {
       CommitReviewPanel.currentPanel.refresh();
     }

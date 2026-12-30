@@ -129,6 +129,7 @@ export { GitService } from './src/git/gitService';
 export { RebaseHandler } from './src/git/rebaseHandler';
 export * as stagingOps from './src/git/operations/stagingOperations';
 export * as blame from './src/git/blameParser';
+export { blameStyle, followEdits } from './src/providers/blameColumn';
 export * as conflictUtils from './src/git/conflictUtils';
 export { buildGraph } from './src/git/graphBuilder';
 export { CommitViewProvider } from './src/views/commitPanel';

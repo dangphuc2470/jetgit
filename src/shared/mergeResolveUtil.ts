@@ -192,6 +192,7 @@ function normalizeWhitespaceLines(lines: string[]): string[] {
  *    or one side only changed whitespace relative to base.
  * 2. Pure additive conflict on empty base where both sides inserted non-overlapping lines
  *    (or one side's edit is purely a prefix/suffix addition around the other side's edit).
+ * 3. Both sides changed the same lines, but different words of them.
  */
 export function checkSimpleConflictHunk(hunk: ConflictHunk): { canResolve: boolean; lines?: string[] } {
   if (hunk.type !== 'conflict' || hunk.resolved || hunk.changeKind !== 'conflict') {
@@ -242,18 +243,125 @@ export function checkSimpleConflictHunk(hunk: ConflictHunk): { canResolve: boole
     }
   }
 
-  return { canResolve: false };
+  // 4. Both sides changed different words
+  let lines = wordMerges.get(hunk);
+  if (lines === undefined) {
+    lines = mergeWords(base, yours, theirs) ?? mergeWords(base, yours, theirs, true);
+    wordMerges.set(hunk, lines);
+  }
+  return lines ? { canResolve: true, lines: [...lines] } : { canResolve: false };
 }
 
-export function hasSimpleConflicts(hunks: ConflictHunk[]): boolean {
-  return hunks.some(h => checkSimpleConflictHunk(h).canResolve);
+/** The sides of a hunk never change, and the toolbar asks again after every edit. */
+const wordMerges = new WeakMap<ConflictHunk, string[] | null>();
+
+interface Token {
+  text: string;
+  start: number;
+  end: number;
+  line: number;
 }
 
 /**
- * Resolves all auto-resolvable simple conflicts in-place.
+ * Takes the changes of both sides, or null when they changed the same place.
+ * Like IntelliJ's MergeResolveUtil.tryResolve: words are matched first, then the punctuation between them.
+ * Spaces never separate two changes, so neighboring words that were changed on different sides are a conflict.
+ */
+function mergeWords(base: string[], yours: string[], theirs: string[], ignoreSpaces = false): string[] | null {
+  // Lines that one side deleted, or that both added, have no order to merge them in
+  if (base.length === 0 || yours.length === 0 || theirs.length === 0) return null;
+  const [b, y, t] = [base, yours, theirs].map(lines => lines.join('\n'));
+  const inYours = matchTokens(b, y);
+  const inTheirs = matchTokens(b, t);
+  const isSame = (a: string, c: string) => a === c || (ignoreSpaces && a.replace(/\s+/g, '') === c.replace(/\s+/g, ''));
+
+  let merged = '';
+  let at = { b: 0, y: 0, t: 0 };
+  const takeUntil = (to: typeof at): boolean => {
+    const [old, left, right] = [b.slice(at.b, to.b), y.slice(at.y, to.y), t.slice(at.t, to.t)];
+    if (isSame(right, old) && (left !== old || right === old)) merged += left;
+    else if (isSame(left, old) || isSame(left, right)) merged += right;
+    else return false;
+    return true;
+  };
+  for (const [start, left] of inYours) {
+    const right = inTheirs.get(start);
+    if (!right) continue;
+    if (!takeUntil({ b: start, y: left.start, t: right.start })) return null;
+    merged += left.text;
+    at = { b: start + left.text.length, y: left.end, t: right.end };
+  }
+  return takeUntil({ b: b.length, y: y.length, t: t.length }) ? merged.split('\n') : null;
+}
+
+/**
+ * The words, line ends and punctuation of `target` that are also in `base`, by their place in `base`.
+ * Only lines that share at least half of their words count as the same line: a stray word that two other lines
+ * have in common would split the text at the wrong place.
+ */
+function matchTokens(base: string, target: string): Map<number, Token> {
+  const tokens = (text: string, pattern: RegExp): Token[] => {
+    let line = 0;
+    let at = 0;
+    return [...text.matchAll(pattern)].map(m => {
+      for (; at < m.index; at++) if (text[at] === '\n') line++;
+      return { text: m[0], start: m.index, end: m.index + m[0].length, line };
+    });
+  };
+  const match = (a: Token[], c: Token[]): Array<[Token, Token]> => {
+    const pairs: Array<[number, number]> = [];
+    matchLines(a.map(x => x.text), c.map(x => x.text), 0, a.length, 0, c.length, pairs);
+    return pairs.map(([i, j]) => [a[i], c[j]]);
+  };
+  const wordsPerLine = (list: Token[]) => {
+    const counts: number[] = [];
+    for (const { text, line } of list) if (text !== '\n') counts[line] = (counts[line] ?? 0) + 1;
+    return counts;
+  };
+
+  const WORDS = /[\p{L}\p{M}\p{N}_]+|\n/gu;
+  const PUNCTUATION = /[^\p{L}\p{M}\p{N}_\s]/gu;
+  const [baseWords, targetWords] = [tokens(base, WORDS), tokens(target, WORDS)];
+  const [baseCounts, targetCounts] = [wordsPerLine(baseWords), wordsPerLine(targetWords)];
+  const pairs = match(baseWords, targetWords);
+  const shared = new Map<string, number>();
+  for (const [old, now] of pairs) {
+    const key = `${old.line}:${now.line}`;
+    if (old.text !== '\n') shared.set(key, (shared.get(key) ?? 0) + 1);
+  }
+  const isSameLine = (b: number, t: number) =>
+    (shared.get(`${b}:${t}`) ?? 0) * 2 >= Math.max(baseCounts[b] ?? 1, targetCounts[t] ?? 1);
+
+  const matched = new Map<number, Token>();
+  const [baseMarks, targetMarks] = [tokens(base, PUNCTUATION), tokens(target, PUNCTUATION)];
+  let [bAt, tAt] = [0, 0];
+  const matchMarksUntil = (bTo: number, tTo: number) => {
+    const between = (list: Token[], from: number, to: number) => list.filter(x => x.start >= from && x.end <= to);
+    for (const [old, now] of match(between(baseMarks, bAt, bTo), between(targetMarks, tAt, tTo))) {
+      if (isSameLine(old.line, now.line)) matched.set(old.start, now);
+    }
+  };
+  for (const [old, now] of pairs) {
+    const isKept = isSameLine(old.line, now.line) || (old.text === '\n' && isSameLine(old.line + 1, now.line + 1));
+    if (!isKept) continue;
+    matchMarksUntil(old.start, now.start);
+    matched.set(old.start, now);
+    [bAt, tAt] = [old.end, now.end];
+  }
+  matchMarksUntil(base.length, target.length);
+  return matched;
+}
+
+/** Whether `resolveSimpleConflicts` has anything to do. */
+export function hasSimpleConflicts(hunks: ConflictHunk[]): boolean {
+  return hasNonConflictingForSide(hunks, 'all') || hunks.some(h => checkSimpleConflictHunk(h).canResolve);
+}
+
+/**
+ * Resolves everything that needs no decision, in-place: the changes of only one side and the simple conflicts.
  */
 export function resolveSimpleConflicts(hunks: ConflictHunk[]): { resolvedCount: number; remainingCount: number } {
-  let resolvedCount = 0;
+  let { resolvedCount } = applyNonConflictingForSide(hunks, 'all');
   for (const h of hunks) {
     const res = checkSimpleConflictHunk(h);
     if (res.canResolve && res.lines) {

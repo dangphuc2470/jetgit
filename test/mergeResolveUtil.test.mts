@@ -4,6 +4,9 @@ import {
   parseConflictHunksFromText,
   checkAutoResolveHunk,
   applyAllNonConflicting,
+  computeThreeWayHunks,
+  hasSimpleConflicts,
+  resolveSimpleConflicts,
   areLinesEqual,
   type ConflictHunk,
 } from '../src/shared/mergeResolveUtil.ts';
@@ -157,4 +160,64 @@ test('applyAllNonConflicting batch-resolves non-conflicts and leaves true confli
 
   assert.equal(hunks[2].resolved, true);
   assert.deepEqual(hunks[2].resultLines, ['same change']);
+});
+
+/** What the magic wand makes of a file, or null when a conflict is left. */
+function wand(base: string, yours: string, theirs: string): string | null {
+  const hunks = computeThreeWayHunks(base, yours, theirs);
+  const offered = hasSimpleConflicts(hunks);
+  const { resolvedCount, remainingCount } = resolveSimpleConflicts(hunks);
+  assert.equal(offered, resolvedCount > 0);
+  if (remainingCount > 0) return null;
+  return hunks.flatMap(h => (h.type === 'common' ? h.commonLines! : h.resultLines!)).join('\n');
+}
+
+test('magic wand: takes the changes of one side and merges different words of a line', () => {
+  assert.equal(wand('a\nb\nc\nd\ne', 'A\nb\nc\nd\ne', 'a\nb\nc\nd\nE'), 'A\nb\nc\nd\nE', 'no conflict at all');
+  assert.equal(wand('"note": "not saved yet"', '"note": "not been saved yet"', '"note": "not saved yet!"'), '"note": "not been saved yet!"');
+  assert.equal(wand('f(a, b);', 'g(a, b);', 'f(a, c);'), 'g(a, c);');
+  assert.equal(wand('xin chào bạn nhé', 'xin chao bạn nhé', 'xin chào bạn nha'), 'xin chao bạn nha');
+  assert.equal(wand('x = one two three', 'x = one  two three four', 'x = 1 two three'), 'x = 1 two three four', 'spaces alone are no conflict');
+  assert.equal(wand('old name;\nlast', 'new name;\nlast', 'old name;\nmore\nlast'), 'new name;\nmore\nlast');
+});
+
+test('magic wand: leaves what needs a decision', () => {
+  assert.equal(wand('"sale": "Sale (VND)"', '"sale": "Sale"', '"sale": "Sale ({currency})"'), null, 'the same place');
+  assert.equal(wand('one two', 'uno two', 'one dos'), null, 'words next to each other');
+  assert.equal(wand('a\ntext here\nz', 'a\nz', 'a\ntext there\nz'), null, 'deleted on one side');
+  assert.equal(wand('a\nz', 'a\nx\nz', 'a\ny\nz'), null, 'the order of new lines is unknown');
+
+  // Both added the last lines, one deleted the first; only the stray word "issue" is in all of them
+  assert.equal(wand(
+    '"@failed": {\n  "issue": {\n  }\n},',
+    '"notSaved": "Issue not saved!",\n"exit": "Exit without saving the issue?",',
+    '"@failed": {\n  "issue": {\n  }\n},\n"notSaved": "Issue not saved!",\n"exit": "Exit without saving issue?",',
+  ), null);
+
+  const hunks = computeThreeWayHunks('a\nb\nc', 'A\nb\nmine', 'a\nb\ntheirs');
+  assert.deepEqual(resolveSimpleConflicts(hunks), { resolvedCount: 1, remainingCount: 1 });
+  assert.equal(hasSimpleConflicts(hunks), false);
+});
+
+test('magic wand: merging words is the same from both sides, and an unchanged side changes nothing', () => {
+  let seed = 3;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const words = ['a', 'b', 'foo', ' ', ' ', '  ', '(', ')', ',', '"', '\n', 'đ'];
+  const edit = (list: string[]) => {
+    const copy = [...list];
+    for (let n = random(3); n > 0; n--) copy.splice(random(copy.length + 1), random(3), ...(random(2) ? [words[random(words.length)]] : []));
+    return copy.join('');
+  };
+  let merged = 0;
+  for (let i = 0; i < 4000; i++) {
+    const list = Array.from({ length: 1 + random(14) }, () => words[random(words.length)]);
+    const [base, yours, theirs] = [list.join(''), edit(list), edit(list)];
+    const one = wand(base, yours, theirs);
+    const other = wand(base, theirs, yours);
+    const plain = (text: string | null) => text?.replace(/\s+/g, '');
+    assert.equal(plain(one), plain(other), JSON.stringify([base, yours, theirs]));
+    if (yours === base) assert.equal(one, theirs);
+    if (one !== null && yours !== base && theirs !== base) merged++;
+  }
+  assert.ok(merged > 500);
 });

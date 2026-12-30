@@ -647,8 +647,13 @@ if (typeof window !== 'undefined') {
   let closeAuthDialog = () => {};
 
   /** A list of options under a button, in the colors of the theme (the browser's own select ignores them). */
-  function openOptions(button: HTMLElement, options: string[], selected: string, onPick: (option: string) => void): void {
-    const host = button.closest(".as-branch-dialog-overlay") as HTMLElement;
+  export function openOptions(
+    button: HTMLElement,
+    options: readonly { value: string; label: string }[],
+    selected: string,
+    onPick: (value: string) => void,
+  ): void {
+    const host = (button.closest(".as-branch-dialog-overlay") ?? document.body) as HTMLElement;
     const open = host.querySelector(".as-options") as any;
     if (open) {
       open.close();
@@ -659,14 +664,14 @@ if (typeof window !== 'undefined') {
     list.className = "as-options";
     list.setAttribute("role", "listbox");
     list.tabIndex = -1;
-    list.style.cssText = `position:fixed;left:${box.left}px;top:${box.bottom + 4}px;min-width:${box.width}px;max-height:${Math.max(80, window.innerHeight - box.bottom - 12)}px;overflow:auto;box-sizing:border-box;padding:4px;outline:none;background:var(--vscode-menu-background,#2b2d30);color:var(--vscode-menu-foreground,#dfe1e5);border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 6px 18px var(--vscode-widget-shadow,rgba(0,0,0,0.45));font-size:12.5px;`;
-    let active = Math.max(0, options.indexOf(selected));
+    list.style.cssText = `position:fixed;z-index:1000;min-width:${box.width}px;overflow:auto;box-sizing:border-box;padding:4px;outline:none;background:var(--vscode-menu-background,#2b2d30);color:var(--vscode-menu-foreground,#dfe1e5);border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 6px 18px var(--vscode-widget-shadow,rgba(0,0,0,0.45));font-size:12.5px;`;
+    let active = Math.max(0, options.findIndex((o) => o.value === selected));
     const rows = options.map((option, i) => {
       const row = document.createElement("div");
       row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", String(option === selected));
+      row.setAttribute("aria-selected", String(option.value === selected));
       row.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 12px 4px 6px;border-radius:4px;cursor:pointer;white-space:nowrap;";
-      row.innerHTML = `<span style="width:12px;">${option === selected ? "✓" : ""}</span><span>${escapePushHtml(option)}</span>`;
+      row.innerHTML = `<span style="width:12px;">${option.value === selected ? "✓" : ""}</span><span>${escapePushHtml(option.label)}</span>`;
       row.onmouseenter = () => mark(i);
       row.onclick = () => pick(i);
       list.appendChild(row);
@@ -682,15 +687,19 @@ if (typeof window !== 'undefined') {
     const outside = (e: Event) => {
       if (!list.contains(e.target) && !button.contains(e.target as Node)) list.close();
     };
+    const scrolled = (e: Event) => {
+      if (e.target !== list) list.close();
+    };
     list.close = () => {
       document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", list.close);
       list.remove();
       button.focus();
     };
     const pick = (i: number) => {
       list.close();
-      onPick(options[i]);
+      onPick(options[i].value);
     };
     list.onkeydown = (e: KeyboardEvent) => {
       e.preventDefault();
@@ -703,8 +712,16 @@ if (typeof window !== 'undefined') {
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("resize", list.close);
     host.appendChild(list);
+    // Below the button, or above it when there is more room
+    const below = window.innerHeight - box.bottom - 12;
+    const above = box.top - 12;
+    const goesUp = list.offsetHeight > below && above > below;
+    list.style.maxHeight = `${Math.max(80, goesUp ? above : below)}px`;
+    list.style.top = `${goesUp ? box.top - 4 - list.offsetHeight : box.bottom + 4}px`;
+    list.style.left = `${Math.max(4, Math.min(box.left, window.innerWidth - list.offsetWidth - 4))}px`;
     mark(active);
-    list.focus();
+    list.focus({ preventScroll: true });
+    document.addEventListener("scroll", scrolled, true);
   }
 
   /** Shows, closes or updates the sign-in dialog. Returns whether the message was about it. */
@@ -899,7 +916,7 @@ if (typeof window !== 'undefined') {
     if (remoteSelect) {
       const label = remoteSelect.querySelector("span");
       label.textContent = current.remote;
-      remoteSelect.onclick = () => openOptions(remoteSelect, remotes.map((r) => r.remote), current.remote, (name) => {
+      remoteSelect.onclick = () => openOptions(remoteSelect, remotes.map((r) => ({ value: r.remote, label: r.remote })), current.remote, (name) => {
         current = remotes.find((r) => r.remote === name);
         label.textContent = name;
         showRemote();

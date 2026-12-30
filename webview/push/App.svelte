@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { postMessage, onMessage, handleAuthMessage } from "$shared/vscodeApi";
+  import Dropdown from "../shared/Dropdown.svelte";
   import { getFileIcon } from "$shared/fileIcons";
 
   interface PushFile {
@@ -448,10 +449,16 @@
         <input type="checkbox" bind:checked={pushTags} class="as-checkbox" />
         <span>Push tags:</span>
       </label>
-      <select bind:value={pushTagsOption} class="as-select" disabled={!pushTags}>
-        <option value="all">All</option>
-        <option value="current">Current branch</option>
-      </select>
+      <Dropdown
+        label="Push tags"
+        options={[
+          { value: "all", label: "All" },
+          { value: "current", label: "Current branch" },
+        ]}
+        value={pushTagsOption}
+        disabled={!pushTags}
+        onChange={(value) => (pushTagsOption = value as typeof pushTagsOption)}
+      />
       <label class="tags-checkbox-label" style="margin-left: 12px;" title="Set remote tracking branch (-u / --set-upstream)">
         <input type="checkbox" bind:checked={setUpstream} class="as-checkbox" />
         <span>Set upstream (-u)</span>
@@ -881,16 +888,6 @@
     width: 14px;
     height: 14px;
     margin: 0;
-  }
-
-  .as-select {
-    background: var(--vscode-dropdown-background, #1e1f22);
-    color: var(--vscode-dropdown-foreground, #dfe1e5);
-    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
-    border-radius: 3px;
-    padding: 3px 6px;
-    font-size: 12px;
-    outline: none;
   }
 
   .as-footer-right {

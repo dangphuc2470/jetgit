@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Dropdown from "../shared/Dropdown.svelte";
+
   interface Props {
     item: any;
     index: number;
@@ -78,17 +80,15 @@
 >
   <span class="drag-handle" title="Drag to reorder">&#x2630;</span>
 
-  <select
-    class="action-select"
-    style:color={actionColor(item.action)}
-    value={item.action}
-    onclick={(e) => e.stopPropagation()}
-    onchange={(e) => onChangeAction((e.currentTarget as HTMLSelectElement).value)}
-  >
-    {#each ACTIONS as action}
-      <option value={action}>{action}</option>
-    {/each}
-  </select>
+  <span class="action-select">
+    <Dropdown
+      label="Action"
+      options={ACTIONS.map((action) => ({ value: action, label: action }))}
+      value={item.action}
+      color={actionColor(item.action)}
+      onChange={onChangeAction}
+    />
+  </span>
 
   <span class="hash">{item.abbreviatedHash || (item.hash ? item.hash.slice(0, 7) : '')}</span>
 
@@ -167,16 +167,10 @@
   user-select: none;
 }
 .action-select {
-  background: var(--vscode-dropdown-background);
-  color: var(--vscode-dropdown-foreground);
-  border: 1px solid var(--vscode-dropdown-border, transparent);
-  padding: 2px 4px;
-  border-radius: 3px;
-  font-size: 0.9em;
-  font-weight: 600;
+  display: grid;
   flex-shrink: 0;
-  width: 82px;
-  cursor: pointer;
+  width: 86px;
+  font-weight: 600;
 }
 .hash {
   font-family: var(--vscode-editor-font-family, monospace);

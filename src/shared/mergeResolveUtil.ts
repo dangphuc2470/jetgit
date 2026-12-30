@@ -689,3 +689,28 @@ export function computeThreeWayHunks(
 
   return hunks;
 }
+
+/**
+ * Where line `line` of the merge result is in the file on disk. That file may have conflict markers, or another
+ * version of the line, so the closest line around it that both have tells the place.
+ */
+export function lineOnDisk(fileLines: string[], line: number, around: { first: number; lines: string[] }): number {
+  const nearest = (text: string, at: number) => {
+    let found = -1;
+    fileLines.forEach((other, i) => {
+      if (other === text && (found < 0 || Math.abs(i - at) < Math.abs(found - at))) found = i;
+    });
+    return found;
+  };
+  const clamp = (at: number) => Math.max(0, Math.min(at, fileLines.length - 1));
+  for (let distance = 0; distance <= around.lines.length; distance++) {
+    for (const at of distance === 0 ? [line] : [line - distance, line + distance]) {
+      const text = around.lines[at - around.first];
+      // Lines like `},` are everywhere, so they say nothing about the place of others
+      if (text === undefined || (distance > 0 && text.trim().length < 4)) continue;
+      const found = nearest(text, at);
+      if (found >= 0) return clamp(found + line - at);
+    }
+  }
+  return clamp(line);
+}

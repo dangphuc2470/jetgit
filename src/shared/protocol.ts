@@ -424,6 +424,8 @@ export type MergeToExtensionMessage =
   /** The blame may be shown soon, so git can start already. */
   | { type: 'prepareBlame'; payload: { filePath: string; side: MergeSide } }
   | { type: 'showCommit'; payload: string }
+  /** Opens the file at `line` of the result. `around` has the lines near it, to find the place in the file. */
+  | { type: 'jumpToSource'; payload: { filePath: string; line: number; around: { first: number; lines: string[] } } }
   | { type: 'applyMerge'; payload: { filePath: string; content: string } }
   | { type: 'cancelMerge' };
 

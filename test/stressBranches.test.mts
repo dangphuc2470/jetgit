@@ -216,6 +216,32 @@ test('conflict: the blame of a side is read once for each time the file is opene
   ext.MergeEditorPanel.currentPanel = undefined;
 });
 
+test('conflict: jumping to the source finds the line between the conflict markers', async () => {
+  const r = twoSides();
+  r.try('merge', 'feature');
+  const wv = fakeWebview();
+  ui.newPanel = () => wv.view;
+  ext.MergeEditorPanel.currentPanel = undefined;
+  await ext.MergeEditorPanel.createOrShow({ path: '/ext' }, r.service, 'f.txt');
+  ui.commands.length = 0;
+  const around = { first: 0, lines: lines(9).split('\n') };
+  await wv.send({ type: 'jumpToSource', payload: { filePath: 'f.txt', line: 2, around } });
+  const [open] = ui.commands;
+  assert.equal(open.id, 'vscode.open');
+  assert.ok(open.args[0].path.endsWith('/f.txt'));
+
+  const at = web.merge.lineOnDisk;
+  const onDisk = r.read('f.txt').split('\n');
+  const third = onDisk.indexOf(around.lines[2]);
+  assert.ok(third > 2, 'the markers move the lines');
+  assert.equal(at(onDisk, 2, around), third);
+  const near = (first: number, ...lines: string[]) => ({ first, lines });
+  assert.equal(at(['name', '},', 'code', '},'], 3, near(2, 'code', '},')), 3, 'the closest of equal lines');
+  assert.equal(at(['new', 'new', 'above', 'changed', '},'], 1, near(0, 'above', 'before', '},')), 3, 'beside a line both have');
+  assert.equal(at(['a', 'b'], 9, near(9, 'typed, not saved')), 1);
+  ext.MergeEditorPanel.currentPanel = undefined;
+});
+
 test('conflict: the merge windows come back after a reload only while there is a conflict', async () => {
   const r = twoSides();
   r.try('merge', 'feature');

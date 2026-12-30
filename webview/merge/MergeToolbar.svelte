@@ -12,6 +12,7 @@
     onApplyNonConflictingAll: () => void;
     onApplyNonConflictingRight: () => void;
     onResolveSimpleConflicts: () => void;
+    onJumpToSource: () => void;
     onApply: () => void;
     onCancel: () => void;
   }
@@ -29,6 +30,7 @@
     onApplyNonConflictingAll,
     onApplyNonConflictingRight,
     onResolveSimpleConflicts,
+    onJumpToSource,
     onApply,
     onCancel,
   }: Props = $props();
@@ -44,6 +46,11 @@
     <button class="tool-btn icon-only" onclick={onNext} title="Next Difference (F7)">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
         <path d="M8 3V13M8 13L4 9M8 13L12 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+    <button class="tool-btn icon-only" onclick={onJumpToSource} title="Jump to Source (F4)">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+        <path d="M10.5 3L13 5.5L5.5 13H3V10.5L10.5 3ZM8.75 4.75L11.25 7.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     </button>
     <div class="divider"></div>

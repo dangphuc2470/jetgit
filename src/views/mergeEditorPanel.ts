@@ -5,7 +5,7 @@ import { GitService } from '../git/gitService';
 import { ConflictsDialogPanel } from './conflictsDialogPanel';
 import { getThemeTokens, getNonce } from '../utils/themeTokens';
 import { MergeToExtensionMessage, MergeBlame, MergeSide } from '../shared/protocol';
-import { computeThreeWayHunks, parseConflictHunksFromText } from '../shared/mergeResolveUtil';
+import { computeThreeWayHunks, lineOnDisk, parseConflictHunksFromText } from '../shared/mergeResolveUtil';
 import { getJetGitSettings } from '../utils/settings';
 import { conflictSource, conflictStages } from '../git/operations/conflictOperations';
 import { getBlame, type BlameLine } from '../git/blameParser';
@@ -234,6 +234,18 @@ export class MergeEditorPanel {
       }
       case 'showCommit': {
         await vscode.commands.executeCommand('jetgit.showCommitInLog', msg.payload);
+        break;
+      }
+      case 'jumpToSource': {
+        const { filePath, line, around } = msg.payload;
+        const fullPath = path.join(this.gitService.getCwd(), filePath);
+        if (!fs.existsSync(fullPath)) {
+          vscode.window.showInformationMessage(`'${filePath}' is not in the working tree.`);
+          break;
+        }
+        const fileLines = fs.readFileSync(fullPath).toString(this.fileFormat.encoding).split(/\r?\n/);
+        const at = new vscode.Position(lineOnDisk(fileLines, line, around), 0);
+        await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(fullPath), { selection: new vscode.Range(at, at) });
         break;
       }
       case 'cancelMerge': {

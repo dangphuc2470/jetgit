@@ -238,6 +238,16 @@
     postMessage({ type: "showCommit", payload: hash });
   }
 
+  /** Opens the file at the line of the caret, or else at the middle of the screen. */
+  function jumpToSource() {
+    if (!filePath || !centerEditor) return;
+    const middle = Math.floor((centerEditor.scrollTop + centerEditor.clientHeight / 2) / LINE_HEIGHT);
+    const line = selectedRange()?.focus.line ?? Math.min(middle, centerLines.length - 1);
+    const first = Math.max(0, line - 30);
+    const lines = centerLines.slice(first, line + 31).map((l) => l.text);
+    postMessage({ type: "jumpToSource", payload: { filePath, line, around: { first, lines } } });
+  }
+
   function openBlameMenu(side: MergeSide, e: MouseEvent) {
     e.preventDefault();
     hideBlameHover();
@@ -1242,6 +1252,9 @@
         e.preventDefault();
         if (key === "y" || e.shiftKey) travel(redoSteps, undoSteps);
         else travel(undoSteps, redoSteps);
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        jumpToSource();
       } else if (e.key === "F7") {
         e.preventDefault();
         jumpConflict(e.shiftKey ? -1 : 1);
@@ -1342,6 +1355,7 @@
     onApplyNonConflictingAll={() => handleApplyNonConflicting("all")}
     onApplyNonConflictingRight={() => handleApplyNonConflicting("right")}
     onResolveSimpleConflicts={handleResolveSimpleConflicts}
+    onJumpToSource={jumpToSource}
     onApply={handleApply}
     onCancel={handleCancel}
   />

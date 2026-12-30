@@ -836,6 +836,58 @@ test('diff viewer: marks and visible spaces never change the text', () => {
   assert.deepEqual(m.left, []);
 });
 
+test('diff viewer: blame follows edits until git has read the new text', () => {
+  const { followRows } = web.diffView;
+  const before = ['a', 'b', 'c', 'd', ''];
+  const rows = [0, 1, 0, 2]; // git has no row for the end of the file
+  assert.deepEqual(followRows(rows, before, before), [0, 1, 0, 2, -1]);
+  assert.deepEqual(followRows(rows, before, ['a', 'new', 'b', 'c', 'd', '']), [0, -1, 1, 0, 2, -1]);
+  assert.deepEqual(followRows(rows, before, ['a', 'c', 'd', '']), [0, 0, 2, -1]);
+  assert.deepEqual(followRows(rows, before, ['a', 'B', 'c', 'd', '']), [0, -1, 0, 2, -1]);
+  assert.deepEqual(followRows(rows, before, []), []);
+  assert.deepEqual(followRows([0, 0], ['x', 'x'], ['x', 'x', 'x']), [0, 0, -1], 'a repeated line is not counted twice');
+});
+
+/** The summary of the commit of each line on one side of the diff viewer, null for a line without one. */
+async function diffBlame(r: Repo, file: string, side: string, revisions?: any, asked = true) {
+  const wv = fakeWebview();
+  ui.newPanel = () => wv.view;
+  ext.CommitReviewPanel.currentPanel = undefined;
+  ext.CommitReviewPanel.createOrShow({ path: '/ext' }, r.service, file, [file], undefined, Boolean(revisions), revisions);
+  while (!wv.last('fileDiff')) await new Promise(resolve => setTimeout(resolve, 5));
+  await wv.send({ type: 'prepareBlame', payload: { filePath: file, side } });
+  await wv.send({ type: 'showBlame', payload: { filePath: file, side, asked } });
+  ext.CommitReviewPanel.currentPanel = undefined;
+  const { blame } = wv.last('sideBlame');
+  return blame && blame.rows.map((i: number) => blame.commits[i]?.details.split('\n')[0] ?? null);
+}
+
+test('diff viewer: each side has its own blame', async () => {
+  const r = new Repo();
+  r.commit('base', { 'src/f.txt': lines(4) });
+  r.commit('second', { 'src/f.txt': lines(4, { 2: 'TWO' }) });
+  r.write('src/f.txt', lines(4, { 2: 'TWO', 3: 'not committed' }));
+  assert.deepEqual(await diffBlame(r, 'src/f.txt', 'left'), ['base', 'second', 'base', 'base']);
+  assert.deepEqual(await diffBlame(r, 'src/f.txt', 'right'), ['base', 'second', null, 'base']);
+
+  r.git('mv', 'src/f.txt', 'src/g.txt');
+  r.commit('rename', { 'src/g.txt': lines(4, { 2: 'TWO', 4: 'FOUR' }) });
+  const revisions = { baseRef: 'HEAD~1', targetRef: 'HEAD', oldPaths: { 'src/g.txt': 'src/f.txt' } };
+  assert.deepEqual(await diffBlame(r, 'src/g.txt', 'left', revisions), ['base', 'second', 'base', 'base']);
+  assert.deepEqual(await diffBlame(r, 'src/g.txt', 'right', revisions), ['base', 'second', 'base', 'rename']);
+});
+
+test('diff viewer: a new file has no blame, which is told only when it was asked for', async () => {
+  const r = new Repo();
+  r.commit('base', { 'f.txt': lines(2) });
+  r.write('new.txt', 'x\n');
+  ui.shown.length = 0;
+  assert.equal(await diffBlame(r, 'new.txt', 'right', undefined, false), null);
+  assert.equal(ui.shown.length, 0);
+  assert.equal(await diffBlame(r, 'new.txt', 'right'), null);
+  assert.match(ui.shown.map(s => s.text).join(), /no blame/);
+});
+
 test('merge result: edits give the same text as in one string, and whole lines keep their hunk', () => {
   const { replaceText, deleteTarget, textBetween, changedPart } = web.resultText;
   let seed = 7;

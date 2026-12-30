@@ -4,7 +4,9 @@ import * as fs from 'fs';
 import { GitService } from '../git/gitService';
 import type { TextEncoding } from '../git/gitParsers';
 import { getThemeTokens, getNonce } from '../utils/themeTokens';
-import { ReviewToExtensionMessage, ExtensionToReviewMessage, ImageDiffData } from '../shared/protocol';
+import { ReviewToExtensionMessage, ExtensionToReviewMessage, ImageDiffData, MergeSide } from '../shared/protocol';
+import { getBlame, type BlameLine } from '../git/blameParser';
+import { blameTable } from '../providers/blameColumn';
 import { getJetGitSettings } from '../utils/settings';
 
 export interface ReviewRevisions {
@@ -38,6 +40,8 @@ export class CommitReviewPanel {
   private filesList: string[] = [];
   private isReadOnly = false;
   private revisions?: ReviewRevisions;
+  /** The blame of the open file, kept so that git runs once for each side of each version. */
+  private blames = new Map<MergeSide, { lines: Promise<BlameLine[]>; stop: AbortController }>();
   private lastLoadedState?: {
     filePath: string;
     diff: string;
@@ -348,6 +352,7 @@ export class CommitReviewPanel {
         return;
       }
 
+      this.forgetBlames();
       this.lastLoadedState = {
         filePath,
         diff,
@@ -372,6 +377,7 @@ export class CommitReviewPanel {
           currentContent,
           imageDiff,
           baseHash,
+          showBlame: getJetGitSettings().blame.enabled,
           baseTitle: this.revisions?.baseTitle,
           targetTitle: this.revisions?.targetTitle,
           filesList: this.filesList,
@@ -389,6 +395,45 @@ export class CommitReviewPanel {
       }
       vscode.window.showErrorMessage(`Failed to load diff: ${err.message}`);
     }
+  }
+
+  private forgetBlames(): void {
+    for (const { stop } of this.blames.values()) stop.abort();
+    this.blames.clear();
+  }
+
+  private blameOf(side: MergeSide): Promise<BlameLine[]> {
+    const known = this.blames.get(side);
+    if (known) return known.lines;
+    const stop = new AbortController();
+    const lines = this.runBlame(side, stop.signal);
+    this.blames.set(side, { lines, stop });
+    lines.catch(() => {});
+    return lines;
+  }
+
+  private async runBlame(side: MergeSide, signal: AbortSignal): Promise<BlameLine[]> {
+    const cwd = this.gitService.getCwd();
+    const file = this.currentFilePath;
+    const { baseRef, targetRef, oldPaths } = this.revisions ?? {};
+    if (side === 'right' && !baseRef) {
+      const onDisk = path.relative(cwd, await this.resolveFileDiskPath(file));
+      return (await getBlame(cwd, onDisk, { signal })).lines;
+    }
+    const rev = side === 'left' ? baseRef || 'HEAD' : targetRef || 'HEAD';
+    const name = (side === 'left' && oldPaths?.[file]) || file;
+    return (await getBlame(cwd, name, { rev, signal })).lines;
+  }
+
+  private async sendBlame(filePath: string, side: MergeSide, asked: boolean): Promise<void> {
+    if (filePath !== this.currentFilePath) return;
+    const lines = this.blameOf(side);
+    const found = await lines.catch(() => null);
+    // The file has changed since: the webview asks again for the new text
+    if (this.blames.get(side)?.lines !== lines) return;
+    const blame = found?.length ? blameTable(found, getJetGitSettings().blame) : null;
+    if (!blame && asked) vscode.window.showInformationMessage(`Git has no blame for this side of '${path.basename(filePath)}'.`);
+    this.panel.webview.postMessage({ type: 'sideBlame', payload: { filePath, side, blame } });
   }
 
   private sendSettings(): void {
@@ -420,6 +465,18 @@ export class CommitReviewPanel {
           const newPath = this.filesList[newIndex];
           this.loadFile(newPath, this.filesList, this.isReadOnly, undefined, true);
         }
+        break;
+      }
+      case 'showBlame': {
+        await this.sendBlame(msg.payload.filePath, msg.payload.side, msg.payload.asked);
+        break;
+      }
+      case 'prepareBlame': {
+        if (msg.payload.filePath === this.currentFilePath) this.blameOf(msg.payload.side);
+        break;
+      }
+      case 'showCommit': {
+        await vscode.commands.executeCommand('jetgit.showCommitInLog', msg.payload);
         break;
       }
       case 'updateBlockStage': {
@@ -590,6 +647,7 @@ export class CommitReviewPanel {
 
   private dispose(): void {
     CommitReviewPanel.currentPanel = undefined;
+    this.forgetBlames();
     for (const d of this.disposables) d.dispose();
   }
 }

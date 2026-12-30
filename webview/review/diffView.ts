@@ -401,3 +401,17 @@ export function statusText(shown: ViewBlock[], total: number, options: ViewOptio
   const count = shown.length === 1 ? '1 difference' : `${shown.length} differences`;
   return readOnly ? count : `${count}, ${shown.filter(b => b.staged).length} included`;
 }
+
+/**
+ * The blame rows of a text that was edited after git read it: lines before and after the edit keep their
+ * commit, the others have none.
+ */
+export function followRows(rows: readonly number[], before: readonly string[], after: readonly string[]): number[] {
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  const shift = before.length - after.length;
+  return after.map((_, i) => (i < start ? rows[i] : i >= after.length - end ? rows[i + shift] : undefined) ?? -1);
+}

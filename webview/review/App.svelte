@@ -2,7 +2,7 @@
   import { onMount, tick } from "svelte";
   import { highlightCode } from "../shared/syntaxHighlight";
   import { LineMap, anchorOffset } from "../shared/scrollSync";
-  import type { ExtensionToReviewMessage, ImageDiffData } from "../shared/protocol";
+  import type { ExtensionToReviewMessage, ImageDiffData, MergeBlame, MergeSide } from "../shared/protocol";
   import { getVsCodeApi } from "$shared/vscodeApi";
   import { LINE_HEIGHT, state as reviewState, runtime, undoStack, redoStack } from "./state";
   import type { DiffBlock } from "./types";
@@ -11,6 +11,7 @@
     Rows,
     computeFolds,
     decorate,
+    followRows,
     indentOf,
     inlineMarks,
     lineChanges,
@@ -47,6 +48,7 @@
   } from "./navigation";
   import ReviewToolbar from "./ReviewToolbar.svelte";
   import BlockControls from "./BlockControls.svelte";
+  import BlameColumn from "./BlameColumn.svelte";
   import DiffRibbon from "./DiffRibbon.svelte";
   import OverviewRuler from "./OverviewRuler.svelte";
 
@@ -191,6 +193,101 @@
       };
     }),
   );
+
+  // Blame
+  const SIDES = ["left", "right"] as const;
+  const BLAME_WIDTHS_KEY = "jetgit_review_blame_widths";
+  let blameOn = $state<Record<MergeSide, boolean>>({ left: false, right: false });
+  /** With the lines that git read, to follow later edits. */
+  let blames = $state.raw<Record<MergeSide, { data: MergeBlame; lines: string[] } | null>>({ left: null, right: null });
+  let blameWidths = $state<Record<MergeSide, number>>(loadBlameWidths());
+  let blameMenu = $state<{ sides: readonly MergeSide[]; x: number; y: number } | null>(null);
+  let blameDefaultUsed = false;
+  const blameRequests: Record<MergeSide, string[]> = { left: [], right: [] };
+  let sUnified = $state(0);
+  let windowHeight = $state(800);
+
+  function loadBlameWidths(): Record<MergeSide, number> {
+    try {
+      const saved = JSON.parse(localStorage.getItem(BLAME_WIDTHS_KEY) || "{}");
+      return { left: Number(saved.left) || 0, right: Number(saved.right) || 0 };
+    } catch {
+      return { left: 0, right: 0 };
+    }
+  }
+
+  function resizeBlame(side: MergeSide, width: number, done: boolean) {
+    blameWidths[side] = width;
+    if (done) localStorage.setItem(BLAME_WIDTHS_KEY, JSON.stringify(blameWidths));
+  }
+
+  function requestBlame(side: MergeSide, asked = false) {
+    if (!blameOn[side] || imageDiff?.kind === "binary") return;
+    blameRequests[side] = [...(side === "left" ? baseLines : currentLines)];
+    vscode.postMessage({ type: "showBlame", payload: { filePath, side, asked } });
+  }
+
+  function toggleBlame(sides: readonly MergeSide[]) {
+    const on = !sides.some((side) => blameOn[side]);
+    // One side of a new or deleted file has no lines, which is nothing to report
+    const lines = { left: baseLines.length, right: currentLines.length };
+    for (const side of sides) {
+      blameOn[side] = on;
+      if (on) requestBlame(side, sides.length === 1 || lines[side] > 0);
+      else blames = { ...blames, [side]: null };
+    }
+    blameMenu = null;
+  }
+
+  function openBlameMenu(sides: readonly MergeSide[], e: MouseEvent) {
+    e.preventDefault();
+    if (hasNoLines) return;
+    for (const side of sides) if (!blameOn[side]) vscode.postMessage({ type: "prepareBlame", payload: { filePath, side } });
+    blameMenu = { sides, x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 40) };
+  }
+
+  let blameRows = $derived({
+    left: blames.left ? followRows(blames.left.data.rows, blames.left.lines, baseLines) : [],
+    right: blames.right ? followRows(blames.right.data.rows, blames.right.lines, currentLines) : [],
+  });
+
+  /** The first row to draw. It moves in steps, so that most scrolling draws nothing new. */
+  const STEP = 25;
+  const firstRow = (top: number) => Math.max(0, Math.floor(top / LINE_HEIGHT / STEP) - 1) * STEP;
+  let blameFrom = $derived(isUnified ? { left: 0, right: firstRow(sUnified) } : { left: firstRow(sLeft), right: firstRow(sRight) });
+  let blameCount = $derived(Math.ceil(windowHeight / LINE_HEIGHT) + 3 * STEP);
+
+  function blameCell(row: number, side: MergeSide, line: number, kind: string) {
+    const commit = blames[side]?.data.commits[blameRows[side][line - 1] ?? -1];
+    return { row, commit, kind };
+  }
+
+  function sideCells(side: MergeSide) {
+    if (isUnified || !blames[side]) return [];
+    const from = blameFrom[side];
+    return (side === "left" ? leftRows : rightRows).items.slice(from, from + blameCount).flatMap((n, i) => {
+      const kind = changes[side].get(n)?.kind;
+      return n < 0 ? [] : [blameCell(from + i, side, n, kind ? `line-${kind}` : "")];
+    });
+  }
+  let leftBlameCells = $derived(sideCells("left"));
+  let rightBlameCells = $derived(sideCells("right"));
+  let unifiedBlameCells = $derived.by(() => {
+    if (!isUnified || (!blames.left && !blames.right)) return [];
+    const from = blameFrom.right;
+    return unified.slice(from, from + blameCount).flatMap((row, i) => {
+      if ("fold" in row) return [];
+      const kind = row.kind === "same" ? "" : `line-${row.kind}`;
+      return [row.kind === "del" ? blameCell(from + i, "left", row.left!, kind) : blameCell(from + i, "right", row.right!, kind)];
+    });
+  });
+
+  function blameWidth(...sides: MergeSide[]): string | undefined {
+    const shown = sides.filter((side) => blames[side]);
+    if (shown.length === 0) return undefined;
+    const pixels = blameWidths[sides[0]];
+    return pixels ? `${pixels}px` : `${Math.max(...shown.map((side) => blames[side]!.data.nameLength)) + 12}ch`;
+  }
 
   let hasNoLines = $derived(baseLines.length === 0 && currentLines.length === 0);
 
@@ -942,6 +1039,7 @@
 
   // Global Keydown Listeners
   function handleGlobalKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape") blameMenu = null;
     if (!readOnly) {
       const isUndo = (e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === "z" || e.key === "Z");
       const isRedo = ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "z" || e.key === "Z")) ||
@@ -1045,6 +1143,13 @@
         baseTitle = data.baseTitle || "";
         targetTitle = data.targetTitle || "";
 
+        if (!isSameFile) {
+          blames = { left: null, right: null };
+          blameMenu = null;
+        }
+        if (!blameDefaultUsed && data.showBlame) blameOn = { left: true, right: true };
+        blameDefaultUsed = true;
+
         const edited = activeEditableSpan;
         const caret = edited ? { line: lineOf(edited), offset: getCaretOffset(edited), text: textOf(edited) } : null;
         if (!isSameFile || readOnly) stopEditing();
@@ -1052,6 +1157,7 @@
         syncToSingleton();
         parseDiffData(reviewState.diff);
         syncFromSingleton();
+        for (const side of SIDES) requestBlame(side);
 
         if (activeEditableSpan && caret && currentLines[caret.line - 1] !== caret.text) {
           // The file changed on disk under the caret
@@ -1089,6 +1195,16 @@
             }
           }
         });
+        break;
+      }
+      case "settingsUpdate": {
+        for (const side of SIDES) requestBlame(side);
+        break;
+      }
+      case "sideBlame": {
+        const { side, blame } = msg.payload;
+        if (msg.payload.filePath !== filePath || !blameOn[side]) break;
+        blames = { ...blames, [side]: blame && { data: blame, lines: blameRequests[side] } };
         break;
       }
       case "stagedDiffUpdated": {
@@ -1295,6 +1411,25 @@
   });
 </script>
 
+<svelte:window
+  bind:innerHeight={windowHeight}
+  onpointerdown={(e) => { if (!(e.target as Element).closest?.(".blame-menu")) blameMenu = null; }}
+  onwheel={() => (blameMenu = null)}
+  onblur={() => (blameMenu = null)}
+/>
+
+{#snippet blameColumn(cells: typeof leftBlameCells, side: MergeSide)}
+  {#if cells.length > 0}
+    <BlameColumn
+      {cells}
+      ellipsis={(blames[side] ?? blames.left)!.data.ellipsis}
+      viewHeight={viewH}
+      onShowCommit={(hash) => vscode.postMessage({ type: "showCommit", payload: hash })}
+      onResize={(width, done) => resizeBlame(side, width, done)}
+    />
+  {/if}
+{/snippet}
+
 <div class="studio-diff-container">
   <ReviewToolbar
     {options}
@@ -1438,11 +1573,15 @@
         {/if}
       </div>
     {:else if isUnified}
-      <div class="editor-pane unified-pane" tabindex="0" role="region" aria-label="Unified diff" bind:this={unifiedPaneEl}>
+      <div class="editor-pane unified-pane" tabindex="0" role="region" aria-label="Unified diff" bind:this={unifiedPaneEl}
+        onscroll={() => (sUnified = unifiedPaneEl?.scrollTop ?? 0)}
+        oncontextmenu={(e) => openBlameMenu(SIDES, e)}
+      >
         {#if hasNoLines}
           {@render emptyHint()}
         {:else}
-          <div class="editor-lines-container">
+          <div class="editor-lines-container" class:read-only={readOnly} style:--blame-width={blameWidth("right", "left")}>
+            {@render blameColumn(unifiedBlameCells, "right")}
             {#each unifiedRenderLines as line (line.key)}
               {#if line.fold >= 0}
                 {@render foldLine(line.fold)}
@@ -1474,11 +1613,13 @@
         onscroll={onLeftScroll}
         onwheel={(e) => onWheelPane(leftPaneEl, "left", e)}
         onpointerdown={() => setScroller("left")}
+        oncontextmenu={(e) => openBlameMenu(["left"], e)}
       >
         {#if hasNoLines}
           {@render emptyHint()}
         {:else}
-          <div class="editor-lines-container">
+          <div class="editor-lines-container" style:--blame-width={blameWidth("left")}>
+            {@render blameColumn(leftBlameCells, "left")}
             {#each leftRenderLines as line (line.key)}
               {#if line.fold >= 0}
                 {@render foldLine(line.fold)}
@@ -1519,6 +1660,7 @@
         onscroll={onRightScroll}
         onwheel={(e) => onWheelPane(rightPaneEl, "right", e)}
         onpointerdown={() => setScroller("right")}
+        oncontextmenu={(e) => openBlameMenu(["right"], e)}
         onmousedown={onRightMouseDown}
         onmousemove={onRightMouseMove}
         onmouseup={onRightMouseUp}
@@ -1528,7 +1670,8 @@
         {#if hasNoLines}
           {@render emptyHint()}
         {:else}
-          <div class="editor-lines-container">
+          <div class="editor-lines-container" style:--blame-width={blameWidth("right")}>
+            {@render blameColumn(rightBlameCells, "right")}
             {#each rightRenderLines as line (line.key)}
               {#if line.fold >= 0}
                 {@render foldLine(line.fold)}
@@ -1563,3 +1706,11 @@
     {/if}
   </div>
 </div>
+
+{#if blameMenu}
+  <div class="toolbar-menu blame-menu" role="menu" style={`left: ${blameMenu.x}px; top: ${blameMenu.y}px;`}>
+    <button type="button" class="toolbar-menu-item" role="menuitem" onclick={() => blameMenu && toggleBlame(blameMenu.sides)}>
+      {blameMenu.sides.some((side) => blameOn[side]) ? "Hide Git Blame" : "Show Git Blame"}
+    </button>
+  </div>
+{/if}

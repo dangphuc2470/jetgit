@@ -31,6 +31,8 @@ export interface FileDiffPayload {
   filesList: string[];
   currentFileIndex: number;
   readOnly: boolean;
+  /** The setting that turns blame on for every file. */
+  showBlame: boolean;
   /** Short hash of the commit that the working copy is compared with. */
   baseHash?: string;
   baseTitle?: string;
@@ -46,11 +48,18 @@ export type ExtensionToReviewMessage =
   | { type: 'fileDiff'; payload: FileDiffPayload }
   | { type: 'jumpDiff'; payload: { direction: number; fromFileList?: boolean } }
   | { type: 'stagedDiffUpdated'; payload: { stagedDiff: string } }
+  | { type: 'settingsUpdate'; payload: { fontSize: number } }
+  | { type: 'sideBlame'; payload: { filePath: string; side: MergeSide; blame: MergeBlame | null } }
   | { type: 'themeTokens'; payload: Record<string, string> };
 
 export type ReviewToExtensionMessage =
   | { type: 'ready' }
   | { type: 'refreshDiff'; payload?: string }
+  /** `asked` when the user has just turned it on, so they are told when there is none. */
+  | { type: 'showBlame'; payload: { filePath: string; side: MergeSide; asked: boolean } }
+  /** The blame may be shown soon, so git can start already. */
+  | { type: 'prepareBlame'; payload: { filePath: string; side: MergeSide } }
+  | { type: 'showCommit'; payload: string }
   | { type: 'navigateFile'; payload: number }
   | {
       type: 'updateBlockStage';

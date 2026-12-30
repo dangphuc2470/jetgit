@@ -701,12 +701,15 @@
     }
   }
 
+  /** Goes to the next change that is not resolved yet, and from the last one back to the first. */
   function jumpConflict(direction: number) {
-    if (conflictBlocks.length === 0) return;
-    currentConflictIndex = (currentConflictIndex + direction + conflictBlocks.length) % conflictBlocks.length;
-    const target = conflictBlocks[currentConflictIndex];
-    if (target && centerEditor) {
-      scrollToBlock(target);
+    const count = conflictBlocks.length;
+    for (let step = 1; step <= count; step++) {
+      const index = (currentConflictIndex + direction * step + count * step) % count;
+      if (conflictBlocks[index].resolved) continue;
+      currentConflictIndex = index;
+      scrollToBlock(conflictBlocks[index]);
+      return;
     }
   }
 

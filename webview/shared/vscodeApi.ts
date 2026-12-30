@@ -167,7 +167,7 @@ export function openCreateBranchDialog(startPoint?: string): void {
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
@@ -193,7 +193,7 @@ export function openCreateBranchDialog(startPoint?: string): void {
         </label>
       </div>
     </div>
-    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-cb-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-cb-create" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
     </div>
@@ -280,7 +280,7 @@ export function openRenameBranchDialog(oldName: string): void {
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
@@ -296,7 +296,7 @@ export function openRenameBranchDialog(oldName: string): void {
         <input type="text" id="as-rb-name" style="flex:1;background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-focusBorder,#3574f0);border-radius:4px;padding:5px 8px;font-size:13px;outline:none;font-family:inherit;">
       </div>
     </div>
-    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-rb-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-rb-ok" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Rename</button>
     </div>
@@ -368,7 +368,7 @@ export function openCreateTagDialog(hash?: string): void {
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:460px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
@@ -384,7 +384,7 @@ export function openCreateTagDialog(hash?: string): void {
         <input type="text" id="as-tag-name" placeholder="v1.0.0" style="flex:1;background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-focusBorder,#3574f0);border-radius:4px;padding:5px 8px;font-size:13px;outline:none;font-family:inherit;">
       </div>
     </div>
-    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+    <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
       <button class="as-dialog-btn" id="as-tag-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-tag-ok" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;">Create</button>
     </div>
@@ -494,7 +494,7 @@ export function openCheckoutBranchDialog(
 
   const card = document.createElement('div');
   card.className = 'as-dialog-card';
-  card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:8px;box-shadow:0 16px 40px var(--vscode-widget-shadow, rgba(0,0,0,0.65));width:450px;max-width:92vw;display:flex;flex-direction:column;overflow:visible;position:relative;color:var(--vscode-editor-foreground,#dfe1e5);';
+  card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:8px;box-shadow:0 16px 40px var(--vscode-widget-shadow, rgba(0,0,0,0.65));width:450px;max-width:92vw;display:flex;flex-direction:column;overflow:visible;position:relative;color:var(--vscode-editor-foreground,#dfe1e5);';
 
   card.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-top-left-radius:8px;border-top-right-radius:8px;position:relative;user-select:none;">
@@ -531,7 +531,7 @@ export function openCheckoutBranchDialog(
       </div>
     </div>
 
-    <div style="padding:10px 20px 14px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
+    <div style="padding:10px 20px 14px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
       <button class="as-dialog-btn" id="as-co-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 18px;font-size:12.5px;cursor:pointer;">Cancel</button>
       <button class="as-dialog-btn" id="as-co-submit" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 18px;font-size:12.5px;font-weight:600;cursor:pointer;transition:all 0.15s ease;">Checkout</button>
     </div>
@@ -664,7 +664,7 @@ if (typeof window !== 'undefined') {
 
     const card = document.createElement("div");
     card.className = "as-dialog-card";
-    card.style.cssText = "background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:490px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);";
+    card.style.cssText = "background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:490px;max-width:92vw;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);";
 
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#2b2d30));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));user-select:none;">
@@ -734,7 +734,7 @@ if (typeof window !== 'undefined') {
 
         <div id="as-auth-error-msg" style="display:none;color:var(--vscode-inputValidation-errorForeground,#ff5252);font-size:12px;line-height:1.35;padding:6px 10px;background:var(--vscode-inputValidation-errorBackground,rgba(255,82,82,0.12));border-radius:4px;border-left:3px solid var(--vscode-inputValidation-errorBorder,#ff5252);"></div>
       </div>
-      <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
+      <div style="padding:10px 20px 16px 20px;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:var(--vscode-editor-background,#1e1f22);border-top:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));">
         <button class="as-dialog-btn" id="as-auth-cancel" style="background:var(--vscode-button-secondaryBackground,#2b2d30);color:var(--vscode-button-secondaryForeground,#dfe1e5);border:1px solid var(--vscode-widget-border,var(--vscode-input-border,var(--vscode-panel-border)));border-radius:4px;padding:6px 16px;font-size:12.5px;cursor:pointer;">Cancel</button>
         <button class="as-dialog-btn" id="as-auth-submit" style="background:var(--vscode-button-background, #3574f0);color:var(--vscode-button-foreground, #ffffff);border:none;border-radius:4px;padding:6px 22px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
           <span id="as-auth-spinner" style="display:none;width:12px;height:12px;border:2px solid var(--vscode-button-foreground,#fff);border-top-color:transparent;border-radius:50%;animation:asAuthSpin 0.7s linear infinite;"></span>
@@ -915,7 +915,7 @@ if (typeof window !== 'undefined') {
 
     const card = document.createElement('div');
     card.className = 'as-push-dialog-card';
-    card.style.cssText = 'background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#43454a));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:760px;max-width:95vw;height:520px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
+    card.style.cssText = 'background:var(--vscode-editor-background,#1e1f22);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#43454a));border-radius:6px;box-shadow:0 12px 36px var(--vscode-widget-shadow, rgba(0,0,0,0.55));width:760px;max-width:95vw;height:520px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;color:var(--vscode-editor-foreground,#dfe1e5);';
 
     const commits = pushInfo.commits || [];
     const totalFiles = pushInfo.totalFiles || [];
@@ -935,7 +935,7 @@ if (typeof window !== 'undefined') {
       </div>
       <div style="display:flex;flex:1;min-height:0;overflow:hidden;">
         <!-- Left Column: Branches & Commits -->
-        <div style="width:44%;border-right:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#323438));display:flex;flex-direction:column;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));overflow-y:auto;">
+        <div style="width:44%;border-right:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#323438));display:flex;flex-direction:column;background:var(--vscode-editor-background,#1e1f22);overflow-y:auto;">
           <div id="push-branch-header" style="display:flex;align-items:center;padding:7px 12px;background:var(--vscode-button-background,#2675bf);color:var(--vscode-button-foreground,#ffffff);font-size:12.5px;font-weight:500;cursor:pointer;user-select:none;gap:4px;overflow:hidden;position:relative;">
             <span style="font-weight:600;white-space:nowrap;">${escapePushHtml(pushInfo.currentBranch)}</span>
             <span style="opacity:0.7;margin:0 2px;">&rarr;</span>
@@ -953,7 +953,7 @@ if (typeof window !== 'undefined') {
         </div>
 
         <!-- Right Column: Files Tree -->
-        <div style="width:56%;display:flex;flex-direction:column;background:var(--vscode-editorWidget-background,var(--vscode-editor-background,#1e1f22));overflow:hidden;">
+        <div style="width:56%;display:flex;flex-direction:column;background:var(--vscode-editor-background,#1e1f22);overflow:hidden;">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 12px;background:var(--vscode-sideBar-background,var(--vscode-editorWidget-background,#26282b));border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#323438));user-select:none;">
             <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--vscode-editor-foreground,#dfe1e5);">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="#c49000"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h3.879a1.5 1.5 0 0 1 1.06.44l1.122 1.12A.5.5 0 0 0 8.92 4H13.5A1.5 1.5 0 0 1 15 5.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5v-9z"/></svg>

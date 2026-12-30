@@ -261,6 +261,7 @@ export type ExtensionToGraphMessage =
   | { type: 'fetchError'; payload: { error: string } }
   | AuthDialogMessage
   | { type: 'scrollToCommit'; payload: string }
+  | { type: 'filtersReset'; payload: { branch: string } }
   | { type: 'openCheckoutBranchDialog'; payload: { remoteRef: string; defaultName?: string } }
   | { type: 'themeTokens'; payload: Record<string, string> }
   | { type: 'tasksUpdate'; payload: TaskItem[] };

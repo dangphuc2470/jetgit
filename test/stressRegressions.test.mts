@@ -1,10 +1,11 @@
 // Behaviour around the fixes for the stress tests: continuing, dropping, credentials, encodings.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as path from 'path';
-import { Repo, ext, ui, fakeWebview, openCommitPanel, openReview, stageBlocks } from './helpers/jetgit.mts';
+import { Repo, ext, ui, fakeWebview, openCommitPanel, openLog, openReview, stageBlocks } from './helpers/jetgit.mts';
 
 const host = (r: Repo) => ({ gitService: r.service, loadInitialData() {}, updateGraph() {}, view: fakeWebview().view, openPushDialog() {} });
 const errors = () => ui.shown.filter(m => m.level === 'error').map(m => m.text);
@@ -284,4 +285,62 @@ test('commands: everything the extension runs is registered, and its views can a
 
   const views = Object.values(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).contributes.views).flat() as any[];
   for (const v of views) assert.ok(!v.when || v.when === 'workspaceFolderCount > 0', `${v.id}: ${v.when}`);
+});
+
+test('show in log: finds commits that are not loaded yet or hidden by a filter', async () => {
+  const r = new Repo();
+  const all = Array.from({ length: 700 }, (_, i) =>
+    `commit refs/heads/master\ncommitter Ann <ann@example.com> ${1700000000 + i * 60} +0000\ndata 3\nc${String(i).padStart(2, '0').slice(-2)}\n`);
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: r.dir, input: all.join('') });
+  r.git('reset', '-q', '--hard');
+  const old = r.head('HEAD~650');
+  const log = openLog(r);
+  const shown = () => log.wv.last('scrollToCommit');
+
+  await log.provider.selectCommit(old);
+  assert.equal(shown(), undefined, 'the log is not open yet');
+  await log.open();
+  for (let i = 0; i < 500 && !shown(); i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(shown(), old);
+  assert.ok(log.hashes().includes(old));
+  const types = log.wv.posted.map(m => m.type);
+  assert.ok(types.lastIndexOf('commits') < types.indexOf('scrollToCommit'), 'the list comes first');
+
+  await log.provider.refresh();
+  assert.ok(log.hashes().includes(old), 'a refresh keeps it');
+
+  const older = r.head('HEAD~699');
+  await log.wv.send({ type: 'filter', payload: { branch: 'HEAD' } });
+  assert.ok(!log.hashes().includes(older));
+  const revealing = log.provider.selectCommit(older);
+  await Promise.all([revealing, log.provider.refresh()]);
+  for (let i = 0; i < 500 && log.provider.isRefreshing; i++) await new Promise(r => setTimeout(r, 10));
+  assert.ok(log.hashes().includes(older), 'a refresh at the same time keeps it');
+
+  await log.wv.send({ type: 'filter', payload: { branch: 'HEAD', author: 'nobody else' } });
+  assert.equal(log.hashes().length, 0);
+  await log.provider.selectCommit(old);
+  assert.ok(log.hashes().includes(old), 'from an empty list');
+  await log.wv.send({ type: 'filter', payload: { branch: 'HEAD', after: '2023-11-15T05:00:00Z' } });
+  assert.ok(!log.hashes().includes(old));
+  await log.provider.selectCommit(old);
+  assert.ok(log.hashes().includes(old));
+  assert.deepEqual(log.wv.last('filtersReset'), { branch: 'HEAD' });
+
+  r.git('checkout', '-q', '--orphan', 'other');
+  const elsewhere = r.commit('elsewhere');
+  r.git('checkout', '-q', '-f', 'master');
+  const before = log.hashes();
+  const scrolls = () => log.wv.posted.filter(m => m.type === 'scrollToCommit').length;
+  const count = scrolls();
+  r.git('branch', '-q', '-D', 'other');
+  await log.provider.selectCommit(elsewhere);
+  assert.equal(scrolls(), count);
+  assert.deepEqual(log.hashes(), before);
+  assert.ok(ui.shown.some(m => m.level === 'warn' && m.text.includes(elsewhere.slice(0, 8))));
+
+  r.git('branch', 'other', elsewhere);
+  await log.provider.selectCommit(elsewhere);
+  assert.equal(shown(), elsewhere);
+  assert.deepEqual(log.wv.last('filtersReset'), { branch: '' }, 'on another branch: all branches');
 });

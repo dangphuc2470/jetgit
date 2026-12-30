@@ -16,7 +16,8 @@
     selectedHash: string | null;
     selectedHashes?: string[];
     graphWidth: number;
-    scrollToIndex: number;
+    /** A new object for each request, so that the same commit can be asked for twice. */
+    scrollTarget: { index: number } | null;
     viewOptions?: ViewOptions;
     onSelectCommit: (hash: string, event?: MouseEvent) => void;
     onSetSelection?: (hashes: string[], primaryHash: string | null, anchorHash?: string | null, fetchDetail?: boolean) => void;
@@ -29,7 +30,7 @@
     selectedHash = null,
     selectedHashes = [],
     graphWidth = 1,
-    scrollToIndex = -1,
+    scrollTarget = null,
     viewOptions = {
       compactRefs: true,
       compactFolders: true,
@@ -1049,13 +1050,14 @@
   }
 
   $effect(() => {
-    if (scrollToIndex >= 0 && containerEl) {
-      const targetY = scrollToIndex * ROW_HEIGHT;
-      containerEl.scrollTo({
-        top: targetY - containerHeight / 2 + ROW_HEIGHT,
-        behavior: 'smooth'
-      });
-    }
+    const el = containerEl;
+    const target = scrollTarget;
+    if (!el || !target) return;
+    // After the frame in which a new list restores its scroll position
+    const frame = requestAnimationFrame(() => {
+      el.scrollTop = target.index * ROW_HEIGHT - el.clientHeight / 2 + ROW_HEIGHT;
+    });
+    return () => cancelAnimationFrame(frame);
   });
 
   onMount(() => {

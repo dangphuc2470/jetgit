@@ -133,6 +133,7 @@ export { blameStyle, followEdits } from './src/providers/blameColumn';
 export * as conflictUtils from './src/git/conflictUtils';
 export { buildGraph } from './src/git/graphBuilder';
 export { CommitViewProvider } from './src/views/commitPanel';
+export { GraphViewProvider } from './src/views/graphPanel';
 export { CommitReviewPanel } from './src/views/commitReviewPanel';
 export { ChangelistTreeProvider } from './src/views/changelistTree';
 export { MergeEditorPanel } from './src/views/mergeEditorPanel';
@@ -215,6 +216,19 @@ export async function openCommitPanel(repo: Repo) {
     ticked: () => wv.last('status').files.filter((f: any) => f.staged && !f.partiallyStaged).map((f: any) => f.path),
     status: () => wv.last('status'),
     errors: () => ui.shown.filter(s => s.level === 'error').map(s => s.text),
+  };
+}
+
+/** The Jet Log on a repo. Like the real one, it is not ready until its webview says so. */
+export function openLog(repo: Repo) {
+  ui.folder = repo.dir;
+  ui.shown.length = 0;
+  const provider = new ext.GraphViewProvider({ path: '/ext' }, repo.service, { appendLine() {} });
+  const wv = fakeWebview();
+  return {
+    provider, wv,
+    open: () => { provider.resolveWebviewView(wv.view, {}, {}); return wv.send({ type: 'ready' }); },
+    hashes: () => wv.last('commits').commits.map((c: any) => c.hash),
   };
 }
 

@@ -114,7 +114,8 @@
   let filesTruncated = $state(false);
   let loadedFilesCommits = $state(0);
   let loading = $state(true);
-  let scrollToIndex = $state(-1);
+  let scrollTarget = $state.raw<{ index: number } | null>(null);
+  let filterBarKey = $state(0);
   let branchData = $state<any>({ branches: [], tags: [], currentBranch: "" });
   let activeBranch = $state("");
   let noGitData = $state<any>(null);
@@ -475,8 +476,13 @@
           postMessage("selectCommit", hash2);
           const idx = commits.findIndex((c) => c.hash === hash2 || c.hash.startsWith(hash2) || hash2.startsWith(c.abbreviatedHash));
           if (idx >= 0) {
-            scrollToIndex = idx;
+            scrollTarget = { index: idx };
           }
+          break;
+        }
+        case "filtersReset": {
+          activeBranch = msg.payload.branch;
+          filterBarKey++;
           break;
         }
         case "tasksUpdate": {
@@ -615,16 +621,18 @@
 </script>
 
 <div class="app">
-  <FilterBar
-    bind:viewOptions
-    bind:activeBranch
-    setActiveBranch={(b) => { activeBranch = b; }}
-    {branchData}
-    {commits}
-    {selectedHash}
-    {onFilter}
-    onRefresh={() => postMessage("refresh")}
-  />
+  {#key filterBarKey}
+    <FilterBar
+      bind:viewOptions
+      bind:activeBranch
+      setActiveBranch={(b) => { activeBranch = b; }}
+      {branchData}
+      {commits}
+      {selectedHash}
+      {onFilter}
+      onRefresh={() => postMessage("refresh")}
+    />
+  {/key}
 
   <div class="main-area">
     {#if !noGitData}
@@ -714,7 +722,7 @@
           {graphWidth}
           {selectedHash}
           {selectedHashes}
-          {scrollToIndex}
+          {scrollTarget}
           {viewOptions}
           {onSelectCommit}
           {onSetSelection}

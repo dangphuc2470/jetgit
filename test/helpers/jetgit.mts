@@ -42,6 +42,8 @@ export interface VscodeStub {
   answer: (text: string, buttons: string[]) => string | undefined;
   folder: string;
   newPanel?: () => any;
+  /** Answers a GitHub sign-in in the browser. */
+  githubSession?: (scopes: string[], options: any) => Promise<any>;
   /** Text typed into the next input boxes. */
   input?: string;
 }
@@ -85,6 +87,7 @@ module.exports = {
   },
   commands: { executeCommand: async (id, ...args) => { ui.commands.push({ id, args }); } },
   extensions: { getExtension: () => undefined },
+  authentication: { getSession: async (_id, scopes, options) => ui.githubSession(scopes, options) },
 };`;
 
 /** A webview (panel or view) that records what the extension posts to it. */

@@ -725,7 +725,8 @@ if (typeof window !== 'undefined') {
         error.textContent = msg.payload?.error || "Authentication failed. Please verify credentials.";
         find("#as-auth-submit").disabled = false;
         find("#as-auth-spinner").style.display = "none";
-        find("#as-auth-btn-text").textContent = "Log In";
+        const label = find("#as-auth-btn-text");
+        label.textContent = label.dataset.idle;
       }
       return true;
     }
@@ -744,7 +745,7 @@ if (typeof window !== 'undefined') {
     const remotes = authInfo?.remotes || [];
     const defaultUsername = authInfo?.defaultUsername || "";
     const notice = {
-      refused: "The saved login for this remote no longer works. Enter a new token.",
+      refused: "The saved login for this remote no longer works. Log in again.",
       denied: "This account or token has no permission for this repository. Use one with read and write access.",
     }[authInfo?.problem] || "";
 
@@ -778,7 +779,9 @@ if (typeof window !== 'undefined') {
 
         <div id="as-auth-form" style="display:flex;flex-direction:column;gap:12px;">
 
-        <div style="display:flex;border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));gap:16px;margin-top:2px;">
+        <div id="as-auth-browser-hint" style="font-size:13px;line-height:1.5;">Your browser opens to sign in to GitHub.</div>
+
+        <div id="as-auth-tabs" style="display:flex;border-bottom:1px solid var(--vscode-widget-border,var(--vscode-panel-border,#393b40));gap:16px;margin-top:2px;">
           <button id="as-auth-tab-token" type="button" style="background:none;border:none;border-bottom:2px solid var(--vscode-panelTitle-activeBorder,var(--vscode-focusBorder,#3574f0));color:var(--vscode-editor-foreground,#dfe1e5);font-weight:600;font-size:13px;padding:6px 2px;cursor:pointer;outline:none;">
             Token
           </button>
@@ -791,7 +794,8 @@ if (typeof window !== 'undefined') {
           <div style="display:flex;flex-direction:column;gap:4px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <label for="as-auth-token-input" style="font-size:12.5px;color:var(--vscode-editor-foreground,#dfe1e5);font-weight:500;">Personal Access Token:</label>
-              <span style="font-size:11.5px;color:var(--vscode-descriptionForeground,#8c9199);">(scope: read/write repository)</span>
+              <span id="as-auth-scope" style="font-size:11.5px;color:var(--vscode-descriptionForeground,#8c9199);">(scope: read/write repository)</span>
+              <a id="as-auth-create-token" href="https://github.com/settings/personal-access-tokens/new" style="font-size:12px;color:var(--vscode-textLink-foreground,#56a8f5);">Create a token</a>
             </div>
             <div style="position:relative;display:flex;align-items:center;">
               <input type="password" id="as-auth-token-input" placeholder="e.g. glpat-... or ghp_..." style="width:100%;box-sizing:border-box;background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;padding:6px 30px 6px 8px;font-size:13px;outline:none;font-family:monospace;">
@@ -800,6 +804,7 @@ if (typeof window !== 'undefined') {
               </span>
             </div>
           </div>
+          <div id="as-auth-github-hint" style="font-size:12px;line-height:1.4;color:var(--vscode-descriptionForeground,#8c9199);">GitHub does not accept your account password here. The token needs read and write access to Contents.</div>
           <div style="display:flex;flex-direction:column;gap:4px;">
             <label for="as-auth-token-username" style="font-size:12.5px;color:var(--vscode-editor-foreground,#dfe1e5);font-weight:500;">Username:</label>
             <input type="text" id="as-auth-token-username" value="${escapeAttr(defaultUsername)}" placeholder="Username" style="background:var(--vscode-input-background,#1e1f22);color:var(--vscode-input-foreground,#dfe1e5);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;padding:6px 8px;font-size:13px;outline:none;font-family:inherit;">
@@ -828,6 +833,7 @@ if (typeof window !== 'undefined') {
             <span>Remember (saved by git's credential helper, such as Keychain)</span>
           </label>
         </div>
+        <button id="as-auth-switch" type="button" style="align-self:flex-start;background:none;border:none;padding:0;font-size:12.5px;font-family:inherit;color:var(--vscode-textLink-foreground,#56a8f5);cursor:pointer;"></button>
         </div>
 
         <div id="as-auth-error-msg" style="display:none;color:var(--vscode-inputValidation-errorForeground,#ff5252);font-size:12px;line-height:1.35;padding:6px 10px;background:var(--vscode-inputValidation-errorBackground,rgba(255,82,82,0.12));border-radius:4px;"></div>
@@ -870,9 +876,21 @@ if (typeof window !== 'undefined') {
         }[saved.keptIn];
       savedBox.style.display = saved ? "block" : "none";
       form.style.display = saved ? "none" : "flex";
-      card.querySelector("#as-auth-btn-text").textContent = saved ? "Change Token" : "Log In";
       card.querySelector("#as-auth-cancel").textContent = saved ? "Close" : "Cancel";
       card.querySelector("#as-auth-error-msg").style.display = "none";
+      const tokenOnly = current?.host === "github.com";
+      const inBrowser = tokenOnly && !useToken;
+      if (tokenOnly) tabToken.onclick();
+      paneToken.style.display = inBrowser || currentAuthMode === "password" ? "none" : "flex";
+      card.querySelector("#as-auth-browser-hint").style.display = inBrowser ? "" : "none";
+      btnSwitch.style.display = tokenOnly ? "" : "none";
+      btnSwitch.textContent = inBrowser ? "Use a token instead" : "Sign in with the browser instead";
+      btnText.dataset.idle = btnText.textContent = saved ? (tokenOnly ? "Change Login" : "Change Token")
+        : inBrowser ? "Sign in with GitHub" : "Log In";
+      card.querySelector("#as-auth-tabs").style.display = tokenOnly ? "none" : "flex";
+      card.querySelector("#as-auth-scope").style.display = tokenOnly ? "none" : "";
+      card.querySelector("#as-auth-create-token").style.display = tokenOnly ? "" : "none";
+      card.querySelector("#as-auth-github-hint").style.display = tokenOnly ? "" : "none";
       if (current?.saved?.username && change) {
         card.querySelector("#as-auth-token-username").value = current.saved.username;
         card.querySelector("#as-auth-user-input").value = current.saved.username;
@@ -887,9 +905,11 @@ if (typeof window !== 'undefined') {
         showRemote();
       });
     }
-    showRemote();
 
     let currentAuthMode = "token";
+    /** On github.com the browser is offered first; this is set once the user prefers a token. */
+    let useToken = false;
+    const btnSwitch = card.querySelector("#as-auth-switch");
     const tabToken = card.querySelector("#as-auth-tab-token");
     const tabPassword = card.querySelector("#as-auth-tab-password");
     const paneToken = card.querySelector("#as-auth-token-pane");
@@ -957,6 +977,19 @@ if (typeof window !== 'undefined') {
       passInput.type = passInput.type === "password" ? "text" : "password";
     };
 
+    btnSwitch.onclick = () => {
+      if (btnSubmit.disabled) return;
+      useToken = !useToken;
+      showRemote(true);
+      if (useToken) tokenInput.focus();
+    };
+
+    showRemote();
+
+    const cancel = () => {
+      postMessage("cancelSignIn");
+      closeDialog();
+    };
     const closeDialog = () => {
       overlay.remove();
       activeAuthDialog = null;
@@ -965,10 +998,10 @@ if (typeof window !== 'undefined') {
     };
     closeAuthDialog = closeDialog;
 
-    btnCancel.onclick = closeDialog;
-    if (dotClose) dotClose.onclick = closeDialog;
+    btnCancel.onclick = cancel;
+    if (dotClose) dotClose.onclick = cancel;
     overlay.onclick = (e) => {
-      if (e.target === overlay) closeDialog();
+      if (e.target === overlay) cancel();
     };
 
     const submit = () => {
@@ -979,6 +1012,20 @@ if (typeof window !== 'undefined') {
         return;
       }
       errorMsg.style.display = "none";
+      if (current?.host === "github.com" && !useToken) {
+        btnSubmit.disabled = true;
+        spinner.style.display = "inline-block";
+        btnText.textContent = "Waiting for GitHub...";
+        postMessage("saveGitCredentials", {
+          remote: current.remote,
+          url: current.url,
+          authType: "github",
+          remember: rememberBox.checked,
+          // The account in use is not the one wanted
+          switchAccount: Boolean(current.saved) || authInfo?.problem === "denied",
+        });
+        return;
+      }
       let username = "";
       let secret = "";
 
@@ -1026,8 +1073,8 @@ if (typeof window !== 'undefined') {
       e.stopPropagation(); // the page below has its own shortcuts, such as Escape to close it
       if (e.key === "Escape") {
         e.preventDefault();
-        closeDialog();
-      } else if (e.key === "Enter" && ![btnCancel, dotClose, remoteSelect].includes(e.target)) {
+        cancel();
+      } else if (e.key === "Enter" && ![btnCancel, dotClose, remoteSelect, btnSwitch, card.querySelector("#as-auth-create-token")].includes(e.target)) {
         e.preventDefault();
         submit();
       }

@@ -7,7 +7,7 @@ import {
 } from './conflictResolution';
 import { isPushRejectedError } from '../../git/conflictUtils';
 import { taskManager } from '../../services/taskManager';
-import { askToSignIn, openSignIn, signIn } from './signIn';
+import { askToSignIn, cancelSignIn, openSignIn, signIn } from './signIn';
 
 export async function handleRemoteAction(
   type: string,
@@ -141,6 +141,11 @@ export async function handleRemoteAction(
     case 'openAuthDialog': {
       const { remote } = (payload || {}) as { remote?: string };
       await openSignIn(gitService, host.view?.webview, remote);
+      return true;
+    }
+
+    case 'cancelSignIn': {
+      cancelSignIn(host.view?.webview);
       return true;
     }
 

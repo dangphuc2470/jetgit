@@ -5,7 +5,7 @@ import { CommitReviewPanel } from './commitReviewPanel';
 import { getNonce } from '../utils/themeTokens';
 import { PushToExtensionMessage, ExtensionToPushMessage } from '../shared/protocol';
 import { getJetGitSettings } from '../utils/settings';
-import { askToSignIn, signIn } from './graphActions/signIn';
+import { askToSignIn, cancelSignIn, signIn } from './graphActions/signIn';
 
 export class PushDialogPanel {
   public static currentPanel: PushDialogPanel | undefined;
@@ -159,6 +159,10 @@ export class PushDialogPanel {
             revisions,
           );
         }
+        break;
+      }
+      case 'cancelSignIn': {
+        cancelSignIn(this.panel.webview);
         break;
       }
       case 'saveGitCredentials': {

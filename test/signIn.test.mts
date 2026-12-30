@@ -72,7 +72,7 @@ async function setup(t: any) {
     return file;
   };
   ui.shown.length = 0;
-  return { bare, me, wv, run, dialog, logIn, store, server };
+  return { bare, me, wv, run, dialog, logIn, store, server, service: host.gitService };
 }
 const push = { branch: 'master', remote: 'origin' };
 const opts = { timeout: 30_000 };
@@ -274,4 +274,85 @@ test('logging in works before the first commit and runs no hook', opts, async t 
   me.commit('base', { 'a.txt': 'a\n' });
   await logIn('good');
   assert.equal(fs.existsSync(ran), false);
+});
+
+/** During `signIn` the remote says it is on github.com, while git still talks to the test server. */
+async function github(t: any) {
+  const s = await setup(t);
+  const service = s.service as any;
+  const remote = { url: 'https://github.com/team/repo.git' };
+  const asked: any[] = [];
+  const session = (accessToken: string) => ({ accessToken, account: { label: 'dev' } });
+  const signIn = async (more = {}) => {
+    const { getRemoteUrl, fetchWithCredentials } = service;
+    service.getRemoteUrl = async () => remote.url;
+    service.fetchWithCredentials = (name: string, _url: string, ...rest: any[]) =>
+      fetchWithCredentials.call(service, name, s.server.url, ...rest);
+    try {
+      await s.run('saveGitCredentials', { remote: 'origin', url: remote.url, authType: 'github', remember: false, ...more });
+    } finally {
+      Object.assign(service, { getRemoteUrl, fetchWithCredentials });
+    }
+  };
+  t.after(() => { ui.githubSession = undefined; });
+  return { ...s, remote, asked, session, signIn };
+}
+
+test('signing in with GitHub in the browser, then the push goes on', opts, async t => {
+  const { bare, me, wv, run, asked, session, signIn } = await github(t);
+  const tip = me.commit('new', { 'b.txt': 'b\n' });
+  ui.githubSession = async (scopes, options) => { asked.push({ scopes, ...options }); return session('good'); };
+  await run('executePush', push);
+  await run('saveGitCredentials', { remote: 'origin' }); // nothing entered: still possible to sign in after an error
+  assert.match(wv.last('authError').error, /cannot be empty/);
+  await signIn();
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].createIfNone && asked[0].scopes.includes('repo'));
+  assert.ok(wv.last('authSuccess'));
+  assert.equal(bare.head('master'), tip);
+  assert.doesNotMatch(JSON.stringify(wv.posted), /"good"/);
+});
+
+test('a revoked GitHub sign-in is replaced by a new one', opts, async t => {
+  const { wv, asked, session, signIn } = await github(t);
+  ui.githubSession = async (_s, options) => { asked.push(options); return session(options.forceNewSession ? 'good' : 'revoked'); };
+  await signIn();
+  assert.equal(asked.length, 2);
+  assert.ok(wv.last('authSuccess'));
+});
+
+test('closing the dialog while the browser is open saves and pushes nothing', opts, async t => {
+  const { bare, me, wv, run, session, signIn } = await github(t);
+  const before = bare.head('master');
+  me.commit('new', { 'b.txt': 'b\n' });
+  await run('executePush', push);
+  let finish = (_: any) => {};
+  const waiting = new Promise<void>(ready => {
+    ui.githubSession = () => new Promise(done => { finish = done; ready(); });
+  });
+  const pending = signIn();
+  await waiting;
+  await run('cancelSignIn');
+  finish(session('good'));
+  await pending;
+  assert.equal(wv.last('authSuccess'), undefined);
+  assert.equal(wv.last('authError'), undefined);
+  assert.equal(bare.head('master'), before);
+
+  ui.githubSession = async () => { throw new Error('User did not consent to login.'); };
+  await signIn();
+  assert.match(wv.last('authError').error, /did not consent/);
+});
+
+test('the GitHub token goes to github.com only', opts, async t => {
+  const { remote, wv, server, asked, session, signIn } = await github(t);
+  ui.githubSession = async () => { asked.push(1); return session('good'); };
+  await signIn({ url: server.url });
+  assert.match(wv.last('authError').error, /not on github\.com/);
+  for (const url of ['https://github.com.example.com/team/repo.git', 'http://github.com/team/repo.git', 'git@github.com:team/repo.git']) {
+    remote.url = url;
+    await signIn({ url: 'https://github.com/team/repo.git' });
+    assert.match(wv.last('authError').error, /not on github\.com/);
+  }
+  assert.equal(asked.length, 0);
 });

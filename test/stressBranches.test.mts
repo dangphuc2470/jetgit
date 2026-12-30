@@ -505,13 +505,15 @@ test('blame: unsaved text is matched with the committed lines', async () => {
   assert.equal(r.read('src/a.txt'), 'one\ntwo\n');
 });
 
+const look = (colors: string, rest = {}) => ({ colors, nameWidth: 'fit', nameLength: 12, ellipsis: 'right', ...rest });
+
 test('blame column: aligned cells, full dates, colors by age or author', () => {
   const line = (hash: string, author: string, authorDate: string) => ({ hash: hash.repeat(40), author, authorDate });
   const lines = [
     line('a', 'An', '2022-07-07T05:00:00Z'), line('b', 'VIETNAM\\somebody-long-name', '2024-11-17T05:00:00Z'),
     line('c', 'An', '2026-12-30T05:00:00Z'), line('0', 'Not Committed Yet', '2026-12-31T05:00:00Z'),
   ];
-  const { cells, blank, uncommitted } = ext.blameStyle(lines, 'age');
+  const { cells, blank, uncommitted } = ext.blameStyle(lines, look('age'));
   const age = [...cells.values()] as any[];
   assert.equal(age.length, 3);
   assert.equal(new Set([...age, blank, uncommitted].map(c => c.text.length)).size, 1);
@@ -520,13 +522,33 @@ test('blame column: aligned cells, full dates, colors by age or author', () => {
   assert.equal(blank.background, undefined);
   assert.equal(uncommitted.text.trim(), '');
   assert.equal(new Set([...age, uncommitted].map(c => c.background)).size, 4);
-  assert.equal(ext.blameStyle(lines, 'none').uncommitted.background, undefined);
+  assert.equal(ext.blameStyle(lines, look('none')).uncommitted.background, undefined);
 
-  const author = [...ext.blameStyle(lines, 'author').cells.values()] as any[];
+  const author = [...ext.blameStyle(lines, look('author')).cells.values()] as any[];
   assert.equal(author[0].background, author[2].background);
   assert.notEqual(author[0].background, author[1].background);
-  assert.ok([...ext.blameStyle(lines, 'none').cells.values()].every((c: any) => c.background === undefined));
-  assert.equal(ext.blameStyle([], 'age').cells.size, 0);
+  assert.ok([...ext.blameStyle(lines, look('none')).cells.values()].every((c: any) => c.background === undefined));
+  assert.equal(ext.blameStyle([], look('age')).cells.size, 0);
+});
+
+test('blame column: names fit, or are cut on either side of a fixed width', () => {
+  const lines = ['Nguyen Van An', 'An', 'Lê 👩‍💻 Thị Hồng'].map((author, i) =>
+    ({ hash: String(i + 1).repeat(40), author, authorDate: '2026-12-30T05:00:00Z' }));
+  const names = (rest: object) => {
+    const { cells, blank, nameLength } = ext.blameStyle(lines, look('age', rest));
+    const texts = [...cells.values(), blank].map((c: any) => [...c.text]);
+    assert.ok(texts.every(t => t.length === nameLength + 12), 'every cell is as wide');
+    return texts.slice(0, 2).map(t => t.slice(11, -1).join('').replace(/\u00a0/g, ' ').trim());
+  };
+  assert.deepEqual(names({}), ['Nguyen Van An', 'An']);
+  assert.deepEqual(names({ nameWidth: 'fixed', nameLength: 8 }), ['Nguyen …', 'An']);
+  assert.deepEqual(names({ nameWidth: 'fixed', nameLength: 8, ellipsis: 'left' }), ['… Van An', 'An']);
+  assert.deepEqual(names({ nameWidth: 'fixed', nameLength: 20, ellipsis: 'left' }), ['Nguyen Van An', 'An']);
+  const end = (ellipsis: string) =>
+    [...ext.blameStyle(lines, look('age', { nameWidth: 'fixed', nameLength: 8, ellipsis })).cells.values()]
+      .slice(0, 2).map((c: any) => c.text.slice(-9).replace(/\u00a0/g, ' '));
+  assert.deepEqual(end('left'), ['… Van An ', '      An '], 'the ends of the names line up');
+  assert.deepEqual(end('right'), ['Nguyen … ', 'An       '], 'the starts of the names line up');
 });
 
 test('blame column: follows edits without git', () => {

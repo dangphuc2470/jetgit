@@ -218,7 +218,7 @@ export class BlameDecorationProvider implements vscode.Disposable {
       return true;
     }
 
-    const style = blameStyle(lines, this.settings.colors);
+    const style = blameStyle(lines, this.settings);
     const marks = new Map<string, Mark>([
       ['', { type: this.createType(style.uncommitted), hover: new vscode.MarkdownString('Not committed yet') }],
       [LAST_LINE, { type: this.createType(style.blank) }],

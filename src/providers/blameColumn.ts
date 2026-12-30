@@ -2,6 +2,15 @@ import type { BlameLine } from '../git/blameParser';
 
 export type BlameColors = 'age' | 'author' | 'none';
 
+export interface BlameLook {
+  colors: BlameColors;
+  /** As wide as the longest name, or always `nameLength` characters. */
+  nameWidth: 'fit' | 'fixed';
+  nameLength: number;
+  /** Which end of a long name is cut off. The names line up at the other end. */
+  ellipsis: 'left' | 'right';
+}
+
 export interface BlameCell {
   text: string;
   /** Missing when the cell has no color of its own. */
@@ -20,7 +29,6 @@ const AGE_COLORS = [
 const UNCOMMITTED_COLOR = [60, 150, 255];
 /** The theme shows through, so the column stays quieter than the code on dark and light themes. */
 const OPACITY = 0.28;
-const MAX_AUTHOR = 18;
 
 export const isUncommitted = (line: BlameLine) => /^0+$/.test(line.hash);
 
@@ -29,8 +37,10 @@ function shortDate(iso: string): string {
   return [d.getDate(), d.getMonth() + 1, d.getFullYear() % 100].map(n => String(n).padStart(2, '0')).join('/');
 }
 
-function shortAuthor(author: string): string {
-  return author.length > MAX_AUTHOR ? author.slice(0, MAX_AUTHOR - 1) + '…' : author;
+function cut(name: string, length: number, ellipsis: BlameLook['ellipsis']): string {
+  const chars = [...name];
+  if (chars.length <= length) return name;
+  return ellipsis === 'left' ? '…' + chars.slice(chars.length - length + 1).join('') : chars.slice(0, length - 1).join('') + '…';
 }
 
 function ageColor(t: number): string {
@@ -48,27 +58,37 @@ function authorColor(author: string): string {
 
 export interface BlameStyle {
   /** The cell of each commit, by hash. */
-  cells: Map<string, BlameCell>;
+  cells: Map<string, BlameCell & { date: string }>;
+  /** Characters for the name in each cell. */
+  nameLength: number;
   /** For lines that are not committed yet. As long as the other cells, so the code stays aligned. */
   uncommitted: BlameCell;
   /** Like `uncommitted`, but never colored. */
   blank: BlameCell;
 }
 
-export function blameStyle(lines: BlameLine[], colors: BlameColors): BlameStyle {
+export function blameStyle(lines: BlameLine[], look: BlameLook): BlameStyle {
+  const { colors } = look;
   const commits = new Map(lines.filter(l => !isUncommitted(l)).map(l => [l.hash, l]));
-  const authorWidth = [...commits.values()].reduce((n, l) => Math.max(n, shortAuthor(l.author).length), 0);
-  const cell = (date: string, author: string) =>
-    ` ${date.padEnd('dd/mm/yy'.length)}  ${author.padEnd(authorWidth)} `.replace(/ /g, '\u00a0');
+  const nameLength = commits.size === 0 ? 0
+    : look.nameWidth === 'fixed' ? look.nameLength
+    : Math.max(...[...commits.values()].map(l => [...l.author].length));
+  const cell = (date: string, author: string) => {
+    const space = ' '.repeat(nameLength - [...author].length);
+    const name = look.ellipsis === 'left' ? space + author : author + space;
+    return ` ${date.padEnd('dd/mm/yy'.length)}  ${name} `.replace(/ /g, '\u00a0');
+  };
 
   // Colors follow the order of the commits, so a file with only old commits still shows differences
   const dates = [...new Set([...commits.values()].map(l => l.authorDate))].sort();
   const order = new Map(dates.map((date, i) => [date, dates.length > 1 ? i / (dates.length - 1) : 1]));
 
-  const cells = new Map<string, BlameCell>();
+  const cells: BlameStyle['cells'] = new Map();
   for (const [hash, l] of commits) {
+    const date = shortDate(l.authorDate);
     cells.set(hash, {
-      text: cell(shortDate(l.authorDate), shortAuthor(l.author)),
+      date,
+      text: cell(date, cut(l.author, nameLength, look.ellipsis)),
       background: colors === 'age' ? ageColor(order.get(l.authorDate)!)
         : colors === 'author' ? authorColor(l.author)
         : undefined,
@@ -76,7 +96,7 @@ export function blameStyle(lines: BlameLine[], colors: BlameColors): BlameStyle 
   }
   const text = cell('', '');
   const background = colors === 'none' ? undefined : `rgba(${UNCOMMITTED_COLOR.join(', ')}, ${OPACITY})`;
-  return { cells, uncommitted: { text, background }, blank: { text } };
+  return { cells, nameLength, uncommitted: { text, background }, blank: { text } };
 }
 
 export interface LineEdit {

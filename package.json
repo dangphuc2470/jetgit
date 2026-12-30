@@ -131,6 +131,39 @@
           ],
           "default": "age",
           "description": "Colors of the blame column."
+        },
+        "jetgit.blame.nameWidth": {
+          "type": "string",
+          "enum": [
+            "fit",
+            "fixed"
+          ],
+          "enumDescriptions": [
+            "As wide as the longest name in the file.",
+            "Always the width set in 'jetgit.blame.nameLength'."
+          ],
+          "default": "fit",
+          "description": "Width of the names in the blame column."
+        },
+        "jetgit.blame.nameLength": {
+          "type": "number",
+          "default": 12,
+          "minimum": 3,
+          "maximum": 60,
+          "description": "Characters for the name when 'jetgit.blame.nameWidth' is 'fixed'."
+        },
+        "jetgit.blame.ellipsis": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "enumDescriptions": [
+            "Cut the start of the name: …hip Dang.",
+            "Cut the end of the name: Hiep Pha…"
+          ],
+          "default": "right",
+          "description": "Where the ellipsis goes in a name that is too long for the blame column."
         }
       }
     },

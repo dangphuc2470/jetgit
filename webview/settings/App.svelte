@@ -21,6 +21,9 @@
     blame: {
       enabled: boolean;
       colors: string;
+      nameWidth: string;
+      nameLength: number;
+      ellipsis: string;
     };
   }
 
@@ -45,6 +48,9 @@
     blame: {
       enabled: false,
       colors: "age",
+      nameWidth: "fit",
+      nameLength: 12,
+      ellipsis: "right",
     },
   });
 
@@ -110,9 +116,15 @@
     updateSetting("blame.enabled", checked);
   }
 
-  function setBlameColors(colors: string) {
-    settings.blame.colors = colors;
-    updateSetting("blame.colors", colors);
+  function setBlame(key: "colors" | "nameWidth" | "ellipsis", value: string) {
+    settings.blame[key] = value;
+    updateSetting(`blame.${key}`, value);
+  }
+
+  function setNameLength(length: number) {
+    const next = Number.isFinite(length) ? Math.min(60, Math.max(3, Math.round(length))) : 12;
+    settings.blame.nameLength = next;
+    updateSetting("blame.nameLength", next);
   }
 </script>
 
@@ -237,18 +249,69 @@
       <label class="setting-row">
         <div class="setting-info">
           <div class="setting-label">Colors</div>
-          <div class="setting-desc">By age goes from orange for the oldest commit to gray for the newest, like Android Studio.</div>
+          <div class="setting-desc">By age goes from green for the oldest commit to violet for the newest.</div>
         </div>
         <select
           class="select-input"
           value={settings.blame.colors}
-          onchange={(e) => setBlameColors((e.currentTarget as HTMLSelectElement).value)}
+          onchange={(e) => setBlame("colors", (e.currentTarget as HTMLSelectElement).value)}
         >
           <option value="age">By age</option>
           <option value="author">By author</option>
           <option value="none">None</option>
         </select>
       </label>
+
+      <label class="setting-row">
+        <div class="setting-info">
+          <div class="setting-label">Name width</div>
+          <div class="setting-desc">Fit the longest name in the file, or keep the same width everywhere.</div>
+        </div>
+        <select
+          class="select-input"
+          value={settings.blame.nameWidth}
+          onchange={(e) => setBlame("nameWidth", (e.currentTarget as HTMLSelectElement).value)}
+        >
+          <option value="fit">Fit</option>
+          <option value="fixed">Fixed</option>
+        </select>
+      </label>
+
+      {#if settings.blame.nameWidth === "fixed"}
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Characters</div>
+            <div class="setting-desc">Room for the name, from 3 to 60 characters.</div>
+          </div>
+          <div class="font-control">
+            <button class="step-btn" title="Narrower" onclick={() => setNameLength(settings.blame.nameLength - 1)}>−</button>
+            <input
+              class="num-input"
+              type="number"
+              min="3"
+              max="60"
+              value={settings.blame.nameLength}
+              onchange={(e) => setNameLength(parseInt((e.currentTarget as HTMLInputElement).value, 10))}
+            />
+            <button class="step-btn" title="Wider" onclick={() => setNameLength(settings.blame.nameLength + 1)}>+</button>
+          </div>
+        </div>
+
+        <label class="setting-row">
+          <div class="setting-info">
+            <div class="setting-label">Ellipsis</div>
+            <div class="setting-desc">The end of a long name that is cut off. The left keeps the last name visible.</div>
+          </div>
+          <select
+            class="select-input"
+            value={settings.blame.ellipsis}
+            onchange={(e) => setBlame("ellipsis", (e.currentTarget as HTMLSelectElement).value)}
+          >
+            <option value="left">Left (…uyen Van An)</option>
+            <option value="right">Right (Nguyen Van…)</option>
+          </select>
+        </label>
+      {/if}
     </section>
 
     <section class="card">

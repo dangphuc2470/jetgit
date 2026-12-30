@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { postMessage, onMessage } from "$shared/vscodeApi";
+  import Dropdown from "../shared/Dropdown.svelte";
 
   interface SettingsState {
     fontSize: {
@@ -246,36 +247,38 @@
         </div>
       </label>
 
-      <label class="setting-row">
+      <div class="setting-row">
         <div class="setting-info">
           <div class="setting-label">Colors</div>
           <div class="setting-desc">By age goes from green for the oldest commit to violet for the newest.</div>
         </div>
-        <select
-          class="select-input"
+        <Dropdown
+          label="Colors"
+          options={[
+            { value: "age", label: "By age" },
+            { value: "author", label: "By author" },
+            { value: "none", label: "None" },
+          ]}
           value={settings.blame.colors}
-          onchange={(e) => setBlame("colors", (e.currentTarget as HTMLSelectElement).value)}
-        >
-          <option value="age">By age</option>
-          <option value="author">By author</option>
-          <option value="none">None</option>
-        </select>
-      </label>
+          onChange={(value) => setBlame("colors", value)}
+        />
+      </div>
 
-      <label class="setting-row">
+      <div class="setting-row">
         <div class="setting-info">
           <div class="setting-label">Name width</div>
           <div class="setting-desc">Fit the longest name in the file, or keep the same width everywhere.</div>
         </div>
-        <select
-          class="select-input"
+        <Dropdown
+          label="Name width"
+          options={[
+            { value: "fit", label: "Fit" },
+            { value: "fixed", label: "Fixed" },
+          ]}
           value={settings.blame.nameWidth}
-          onchange={(e) => setBlame("nameWidth", (e.currentTarget as HTMLSelectElement).value)}
-        >
-          <option value="fit">Fit</option>
-          <option value="fixed">Fixed</option>
-        </select>
-      </label>
+          onChange={(value) => setBlame("nameWidth", value)}
+        />
+      </div>
 
       {#if settings.blame.nameWidth === "fixed"}
         <div class="setting-row">
@@ -297,20 +300,21 @@
           </div>
         </div>
 
-        <label class="setting-row">
+        <div class="setting-row">
           <div class="setting-info">
             <div class="setting-label">Ellipsis</div>
             <div class="setting-desc">The end of a long name that is cut off. The left keeps the last name visible.</div>
           </div>
-          <select
-            class="select-input"
+          <Dropdown
+            label="Ellipsis"
+            options={[
+              { value: "left", label: "Left (…uyen Van An)" },
+              { value: "right", label: "Right (Nguyen Van…)" },
+            ]}
             value={settings.blame.ellipsis}
-            onchange={(e) => setBlame("ellipsis", (e.currentTarget as HTMLSelectElement).value)}
-          >
-            <option value="left">Left (…uyen Van An)</option>
-            <option value="right">Right (Nguyen Van…)</option>
-          </select>
-        </label>
+            onChange={(value) => setBlame("ellipsis", value)}
+          />
+        </div>
       {/if}
     </section>
 
@@ -570,20 +574,6 @@
     outline: none;
   }
 
-  .select-input {
-    height: 26px;
-    padding: 0 6px;
-    flex-shrink: 0;
-    background: var(--vscode-dropdown-background, var(--vscode-input-background));
-    color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
-    border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border, rgba(128, 128, 128, 0.35)));
-    border-radius: 4px;
-    font-family: inherit;
-    font-size: 12px;
-    outline: none;
-  }
-
-  .select-input:focus,
   .num-input:focus {
     border-color: var(--vscode-focusBorder);
   }

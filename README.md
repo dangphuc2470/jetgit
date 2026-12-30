@@ -21,22 +21,42 @@
 
 ## Features
 
-### Visual Commit Graph (`Cmd+9` / `Ctrl+Shift+9`)
+### Visual Commit Graph
 Smooth Bezier commit graph with **LinearBek** layout, instant filtering (text, hash, branch, author, date, path), and a commit details inspector.
 
 ![JetGit Commit Graph](resources/screenshots/Graph.png)
 
 ### Side-by-Side Diff Review
-2-way diff viewer with **word-level inline highlights**, SVG gutter ribbons, editable working copy, hunk revert (`>>`), and partial block staging.
+2-way diff viewer with an editable working copy, hunk revert (`>>`), and partial block staging.
+
+- Switch between the side-by-side and the **unified** view.
+- Highlight changes by line, word, or character, and ignore whitespace.
+- Collapse unchanged lines, or show whitespace and indent guides.
+- Right-click a side for its git blame, and press `F4` to open the file.
 
 ![JetGit 2-Way Diff Review](resources/screenshots/2_way_review.png)
 
 ### 3-Way Merge Tool
-IntelliJ-style **Yours / Result / Theirs** merge editor with synchronized scrolling, color-coded conflict/change gutters, and one-click or bulk non-conflicting resolution.
+IntelliJ-style **Yours / Result / Theirs** merge editor with synchronized scrolling and color-coded conflict/change gutters.
+
+- Take or ignore each change with one click, or apply all non-conflicting changes at once.
+- Let the **magic wand** resolve everything that needs no decision, even when both sides changed different words of the same line.
+- Edit the result like any other text, with undo for both typing and picked changes.
+- See who wrote each side with git blame, and press `F4` to jump to the source.
+- Reload the window in the middle of a merge, and the merge editor opens again.
 
 ![JetGit 3-Way Merge](resources/screenshots/3_way_merge.png)
 
-### Commit Window, Changelists, Stash & AI Commit (`Cmd+K` / `Ctrl+K`)
+### Git Blame
+Author and date of every line in a column beside the code, like **Annotate with Git Blame** in IntelliJ. It works in the editor, the diff viewer, and the merge editor.
+
+- Right-click in the editor or on the line numbers and choose **Show Git Blame**, or turn it on for every file in the settings.
+- Color the column by age or by author, or use no colors.
+- Hover over a line to see its commit, and open that commit in Jet Log.
+
+![JetGit Git Blame](resources/screenshots/Blame.png)
+
+### Commit Window, Changelists, Stash & AI Commit
 Group changes into custom changelists, switch tree/flat views, manage Git Stashes (`Pop`, `Apply`, `Drop`), amend commits, and generate commit messages with AI.
 
 ![JetGit Commit Tool Window](resources/screenshots/Changes.png)
@@ -53,8 +73,11 @@ Organized `HEAD`, Local, Remote, and Tags tree with full actions (Checkout, Comp
 ### Interactive Rebase
 Drag-and-drop commit reordering with `pick`, `reword`, `edit`, `squash`, `fixup`, and `drop` directly from Git Log.
 
+### Sign In When Git Needs It
+If a push or pull is refused because Git has no login, JetGit asks for one: with the browser for GitHub, or with an access token.
+
 ### Settings
-Tune per-panel font sizes, advanced remote fetch menu density, and `--no-ff` merge behaviour.
+Tune per-panel font sizes, the blame column, advanced remote fetch menu density, and `--no-ff` merge behaviour.
 
 ![JetGit Settings](resources/screenshots/Setting.png)
 
@@ -64,9 +87,13 @@ Tune per-panel font sizes, advanced remote fetch menu density, and `--no-ff` mer
 
 | Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
-| **Open Git Log** | `Cmd+9` | `Ctrl+Shift+9` |
-| **Commit Tool Window** | `Cmd+K` | `Ctrl+K` |
-| **Next / Previous Diff** | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
+| **Push** | `Cmd+Shift+K` | `Ctrl+Shift+K` (Windows) |
+| **Next / Previous Difference** (diff, merge) | `F7` / `Shift+F7` | `F7` / `Shift+F7` |
+| **Jump to Source** (diff, merge) | `F4` | `F4` |
+| **Undo / Redo** (diff, merge) | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
+| **Apply the merge** | `Cmd+Enter` | `Ctrl+Enter` |
+
+To open the other windows from the keyboard, assign your own keys to **Open Git Log**, **Open Commit Tool Window**, and **Toggle Git Blame** in the Keyboard Shortcuts of your editor.
 
 ---
 

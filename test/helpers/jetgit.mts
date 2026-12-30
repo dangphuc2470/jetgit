@@ -151,6 +151,7 @@ export { followSuggestion } from './webview/commit/state';
 export * as merge from './src/shared/mergeResolveUtil';
 export * as scrollSync from './webview/shared/scrollSync';
 export * as diffView from './webview/review/diffView';
+export * as resultText from './webview/merge/resultText';
 export { highlightCode } from './webview/shared/syntaxHighlight';
 `);
 

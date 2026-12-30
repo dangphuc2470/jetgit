@@ -588,6 +588,49 @@ test('blame column: follows edits without git', () => {
   }
 });
 
+test('merge editor: the panes line up at every change', () => {
+  const { LineMap, anchorOffset, scrollTopFor } = web.scrollSync;
+  const { int } = rng(11);
+  for (let round = 0; round < 300; round++) {
+    // A change is always followed by lines that are the same on both sides
+    const hunks = Array.from({ length: 1 + int(30) }, (_, i) => {
+      if (i % 2 === 0) { const n = 1 + int(40); return { center: n, side: n }; }
+      return { center: int(4) ? int(6) : 0, side: int(8) ? int(30) : 1000 };
+    });
+    const map = new LineMap(hunks);
+    let center = 0, side = 0;
+    for (const [i, h] of hunks.entries()) {
+      // Lines after a longer block catch up gradually; an insertion at the very end shares its place with the end
+      const isChange = i % 2 === 1;
+      const atEnd = i === hunks.length - 1 && h.center === 0;
+      if (isChange && !atEnd) assert.ok(Math.abs(map.toSide(center) - side) < 1e-6, 'a change starts at its start');
+      center += h.center;
+      side += h.side;
+    }
+    assert.ok(Math.abs(map.toSide(center) - side) < 1e-6, 'both end together');
+    let before = -1;
+    for (let c = 0; c <= center; c += 0.5) {
+      const at = map.toSide(c);
+      assert.ok(at >= before, 'never backwards');
+      assert.ok(Math.abs(map.toSide(map.toCenter(at)) - at) < 1e-6);
+      before = at;
+    }
+  }
+
+  for (const [viewport, content] of [[800, 60000], [800, 1200], [800, 810], [800, 400]]) {
+    const max = Math.max(0, content - viewport);
+    let before = -1;
+    for (let top = 0; top <= max; top += max / 200 || 1) {
+      const y = top + anchorOffset(top, viewport, content);
+      assert.ok(y >= before);
+      before = y;
+      if (max > 0) assert.ok(Math.abs(scrollTopFor(y, viewport, content) - top) < 0.01);
+    }
+    assert.equal(anchorOffset(0, viewport, content), 0);
+    if (max > 0) assert.equal(anchorOffset(max, viewport, content), viewport);
+  }
+});
+
 test('diff viewer: ignored whitespace is hidden but never lost when staging', async () => {
   const repo = new Repo();
   const base = Array.from({ length: 40 }, (_, i) => `line ${i + 1};`);
@@ -695,4 +738,39 @@ test('diff viewer: marks and visible spaces never change the text', () => {
   const m = V.inlineMarks('children: [', 'children: <Widget>[', 'words', 'none');
   assert.deepEqual(marked(V.decorate('children: &lt;Widget&gt;[', m.right, 'm', false)), ['<Widget>']);
   assert.deepEqual(m.left, []);
+});
+
+test('merge result: edits give the same text as in one string, and whole lines keep their hunk', () => {
+  const { replaceText, deleteTarget, textBetween, changedPart } = web.resultText;
+  let seed = 7;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  let id = 100;
+  const withText = (l: any, text: string, isNew: boolean) => ({ ...l, id: isNew ? id++ : l.id, text });
+  const textOf = (ls: any[]) => ls.map(l => l.text).join('\n');
+  for (let run = 0; run < 3000; run++) {
+    const ls = Array.from({ length: 1 + random(6) }, (_, i) => ({ id: i, hunkId: i >> 1, text: ['', 'ab', 'x y', 'đẹp'][random(4)] }));
+    const point = () => { const line = random(ls.length); return { line, column: random(ls[line].text.length + 1) }; };
+    const at = (p: any) => ls.slice(0, p.line).reduce((n, l) => n + l.text.length + 1, 0) + p.column;
+    let [a, b] = [point(), point()];
+    if (at(a) > at(b)) [a, b] = [b, a];
+    const text = ['', 'q', '\n', 'q\nr', '\n\n', 'q\n'][random(6)];
+    const old = textOf(ls);
+    const { lines: out, caret, hunkIds } = replaceText(ls, a, b, text, withText);
+    assert.equal(textOf(out), old.slice(0, at(a)) + text + old.slice(at(b)));
+    assert.equal(out.slice(0, caret.line).reduce((n: number, l: any) => n + l.text.length + 1, 0) + caret.column, at(a) + text.length);
+    assert.equal(new Set(out.map((l: any) => l.id)).size, out.length);
+    for (const l of ls) if (!hunkIds.has(l.hunkId)) assert.ok(out.includes(l), 'lines of other hunks are not touched');
+    assert.equal(textBetween(ls, a, b), old.slice(at(a), at(b)));
+  }
+  const l = (...texts: string[]) => texts.map((text, i) => ({ id: i, text }));
+  const target = (t: string, column: number, unit: string, forward = false) => deleteTarget(l(t), { line: 0, column }, unit, forward).column;
+  assert.equal(target('final đẹp quá  ', 15, 'word'), 10);
+  assert.equal(target('foo(bar)', 7, 'word'), 4);
+  assert.equal(target('foo(bar)', 0, 'word', true), 3);
+  assert.equal(target('a😀', 3, 'character'), 1);
+  assert.equal(target('abc', 2, 'line'), 0);
+  assert.deepEqual(deleteTarget(l('ab', 'c'), { line: 1, column: 0 }, 'character', false), { line: 0, column: 2 });
+  assert.deepEqual(deleteTarget(l('ab', 'c'), { line: 0, column: 2 }, 'character', true), { line: 1, column: 0 });
+  assert.deepEqual(changedPart('dep qua', 'đẹp qua'), { from: 0, to: 2, text: 'đẹ' });
+  assert.deepEqual(changedPart('aa', 'aaa'), { from: 2, to: 2, text: 'a' });
 });

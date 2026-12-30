@@ -238,7 +238,7 @@ export async function handleRemoteAction(
             await taskManager.runTask(
               `Pulling changes with rebase...`,
               async (signal) => {
-                await withSmartStashOnConflict(
+                const succeeded = await withSmartStashOnConflict(
                   gitService,
                   'Rebase',
                   currentBranch,
@@ -247,15 +247,18 @@ export async function handleRemoteAction(
                   },
                   () => host.loadInitialData()
                 );
+                if (!succeeded) {
+                  throw new Error(`Pull with rebase failed.`);
+                }
                 return `Pulled remote changes with rebase. You can now push your commits.`;
               },
               { cancellable: true }
-            );
+            ).catch(() => {});
           } else if (choice === 'Pull (Merge)') {
             await taskManager.runTask(
               `Pulling changes with merge...`,
               async (signal) => {
-                await withSmartStashOnConflict(
+                const succeeded = await withSmartStashOnConflict(
                   gitService,
                   'Merge',
                   currentBranch,
@@ -264,10 +267,13 @@ export async function handleRemoteAction(
                   },
                   () => host.loadInitialData()
                 );
+                if (!succeeded) {
+                  throw new Error(`Pull with merge failed.`);
+                }
                 return `Merged remote changes into local branch. You can now push your commits.`;
               },
               { cancellable: true }
-            );
+            ).catch(() => {});
           }
           return true;
         }

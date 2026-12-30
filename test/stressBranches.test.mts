@@ -162,6 +162,102 @@ test('conflict: resolving in the merge editor keeps CRLF line endings', async ()
   assert.equal(r.read('f.txt'), lines(9, { 2: 'FEATURE' }, '\r\n'));
 });
 
+/** The blame of one side in the merge editor: the summary of the commit of each line. */
+async function sideBlame(r: Repo, file: string, side: string) {
+  const wv = fakeWebview();
+  ui.newPanel = () => wv.view;
+  ext.MergeEditorPanel.currentPanel = undefined;
+  await ext.MergeEditorPanel.createOrShow({ path: '/ext' }, r.service, file);
+  await wv.send({ type: 'showBlame', payload: { filePath: file, side } });
+  ext.MergeEditorPanel.currentPanel = undefined;
+  const { blame } = wv.last('mergeBlame');
+  return blame && blame.rows.map((i: number) => blame.commits[i].details.split('\n')[0]);
+}
+const blamed = (n: number, base: string, changed: Record<number, string>) =>
+  Array.from({ length: n }, (_, i) => changed[i + 1] ?? base);
+
+/** master and feature both change line 2; feature also changes line 8. */
+function twoSides() {
+  const r = new Repo();
+  r.commit('base', { 'f.txt': lines(9) });
+  r.git('checkout', '-q', '-b', 'feature');
+  r.commit('theirs', { 'f.txt': lines(9, { 2: 'FEATURE' }) });
+  r.commit('theirs again', { 'f.txt': lines(9, { 2: 'FEATURE', 8: 'EIGHT' }) });
+  r.git('checkout', '-q', 'master');
+  r.commit('yours', { 'f.txt': lines(9, { 2: 'MASTER' }) });
+  return r;
+}
+
+test('conflict: the blame of a side is read once for each time the file is opened', async () => {
+  const r = twoSides();
+  r.try('merge', 'feature');
+  const service = r.service;
+  const wv = fakeWebview();
+  ui.newPanel = () => wv.view;
+  ext.MergeEditorPanel.currentPanel = undefined;
+  await ext.MergeEditorPanel.createOrShow({ path: '/ext' }, service, 'f.txt');
+  await wv.send({ type: 'ready' });
+  let runs = 0;
+  const exec = service.exec;
+  service.exec = function (args: string[], ...rest: any[]) {
+    if (args[2] === '-q' && args[3] === ':2:f.txt') runs++;
+    return exec.call(this, args, ...rest);
+  };
+  const payload = { filePath: 'f.txt', side: 'left' };
+  await wv.send({ type: 'prepareBlame', payload });
+  assert.equal(wv.last('mergeBlame'), undefined, 'preparing shows nothing');
+  for (let i = 0; i < 3; i++) await wv.send({ type: 'showBlame', payload });
+  assert.equal(wv.last('mergeBlame').blame.rows.length, 9);
+  assert.equal(runs, 1);
+  await wv.send({ type: 'ready' });
+  await wv.send({ type: 'showBlame', payload });
+  assert.equal(runs, 2, 'the file may have other sides when it is opened again');
+  service.exec = exec;
+  ext.MergeEditorPanel.currentPanel = undefined;
+});
+
+test('conflict: each side of a merge has its own blame', async () => {
+  const r = twoSides();
+  r.try('merge', 'feature');
+  assert.deepEqual(await sideBlame(r, 'f.txt', 'left'), blamed(9, 'base', { 2: 'yours' }));
+  assert.deepEqual(await sideBlame(r, 'f.txt', 'right'), blamed(9, 'base', { 2: 'theirs', 8: 'theirs again' }));
+});
+
+test('conflict: the blame follows the sides of a rebase, a cherry-pick and a stash', async () => {
+  const rebase = twoSides();
+  rebase.git('checkout', '-q', 'feature');
+  rebase.try('rebase', 'master');
+  assert.deepEqual(await sideBlame(rebase, 'f.txt', 'left'), blamed(9, 'base', { 2: 'theirs' }), 'the commit being replayed');
+  assert.deepEqual(await sideBlame(rebase, 'f.txt', 'right'), blamed(9, 'base', { 2: 'yours' }));
+
+  const pick = twoSides();
+  pick.try('cherry-pick', 'feature~1');
+  assert.deepEqual(await sideBlame(pick, 'f.txt', 'right'), blamed(9, 'base', { 2: 'theirs' }));
+
+  const stash = new Repo();
+  stash.commit('base', { 'f.txt': lines(9) });
+  stash.write('f.txt', lines(9, { 2: 'STASHED' }));
+  stash.git('stash', 'push', '-m', 'my work');
+  stash.commit('other', { 'f.txt': lines(9, { 2: 'OTHER' }) });
+  stash.try('stash', 'pop');
+  assert.deepEqual(await sideBlame(stash, 'f.txt', 'left'), blamed(9, 'base', { 2: 'other' }));
+  assert.match((await sideBlame(stash, 'f.txt', 'right'))[1], /my work/);
+});
+
+test('conflict: blame finds a renamed side, and says when there is none', async () => {
+  const r = twoSides();
+  r.git('mv', 'f.txt', 'moved.txt');
+  r.commit('rename');
+  r.try('merge', 'feature');
+  assert.deepEqual(await sideBlame(r, 'moved.txt', 'right'), blamed(9, 'base', { 2: 'theirs', 8: 'theirs again' }));
+
+  const squash = twoSides();
+  squash.try('merge', '--squash', 'feature');
+  ui.shown.length = 0;
+  assert.equal(await sideBlame(squash, 'f.txt', 'right'), null);
+  assert.match(ui.shown.map(s => s.text).join(), /no blame/);
+});
+
 test('conflict: popping a stash that conflicts offers to resolve it', async () => {
   const r = new Repo();
   r.commit('base', { 'f.txt': lines(9) });

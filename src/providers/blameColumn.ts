@@ -1,4 +1,5 @@
 import type { BlameLine } from '../git/blameParser';
+import type { MergeBlame } from '../shared/protocol';
 
 export type BlameColors = 'age' | 'author' | 'none';
 
@@ -31,6 +32,10 @@ const UNCOMMITTED_COLOR = [60, 150, 255];
 const OPACITY = 0.28;
 
 export const isUncommitted = (line: BlameLine) => /^0+$/.test(line.hash);
+
+/** What a hover says about the commit of a line. */
+export const blameDetails = (line: BlameLine) =>
+  [line.summary, `${line.author} <${line.authorEmail}>, ${new Date(line.authorDate).toLocaleString()}`];
 
 function shortDate(iso: string): string {
   const d = new Date(iso);
@@ -97,6 +102,24 @@ export function blameStyle(lines: BlameLine[], look: BlameLook): BlameStyle {
   const text = cell('', '');
   const background = colors === 'none' ? undefined : `rgba(${UNCOMMITTED_COLOR.join(', ')}, ${OPACITY})`;
   return { cells, nameLength, uncommitted: { text, background }, blank: { text } };
+}
+
+/** The blame column of one side of a webview. Lines that are not committed have no commit. */
+export function blameTable(lines: BlameLine[], look: BlameLook): MergeBlame {
+  const { cells, nameLength } = blameStyle(lines, look);
+  const hashes = [...cells.keys()];
+  const at = new Map(hashes.map((hash, i) => [hash, i]));
+  const first = new Map([...lines].reverse().map(l => [l.hash, l]));
+  return {
+    commits: hashes.map(hash => {
+      const { date, background } = cells.get(hash)!;
+      const line = first.get(hash)!;
+      return { hash, date, author: line.author, background, details: blameDetails(line).join('\n') };
+    }),
+    nameLength,
+    ellipsis: look.ellipsis,
+    rows: lines.map(l => at.get(l.hash) ?? -1),
+  };
 }
 
 export interface LineEdit {

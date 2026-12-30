@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { getBlame, type BlameLine } from '../git/blameParser';
 import { runGit } from '../git/gitProcess';
 import { getJetGitSettings } from '../utils/settings';
-import { blameStyle, followEdits, isUncommitted, type BlameCell } from './blameColumn';
+import { blameDetails, blameStyle, followEdits, isUncommitted, type BlameCell } from './blameColumn';
 
 /** How the lines of one commit look. New lines share the entry with the hash ''. */
 interface Mark {
@@ -295,9 +295,10 @@ export class BlameDecorationProvider implements vscode.Disposable {
     const md = new vscode.MarkdownString();
     // Only our own link may run a command: the other text comes from the repository
     md.isTrusted = { enabledCommands: ['jetgit.showCommitInLog'] };
-    md.appendText(line.summary);
+    const [summary, author] = blameDetails(line);
+    md.appendText(summary);
     md.appendMarkdown('\n\n');
-    md.appendText(`${line.author} <${line.authorEmail}>, ${new Date(line.authorDate).toLocaleString()}`);
+    md.appendText(author);
     const args = encodeURIComponent(JSON.stringify([line.hash]));
     md.appendMarkdown(`\n\n[Show ${line.hash.slice(0, 8)} in Jet Log](command:jetgit.showCommitInLog?${args})`);
     return md;

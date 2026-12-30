@@ -15,14 +15,14 @@ export interface BlameResult {
   file: string;
 }
 
-/** Who last changed each line of a file. `contents` is the unsaved text of the file, if any. */
+/** Who last changed each line of a file, or of its version at `rev`. `contents` is the unsaved text of the file, if any. */
 export async function getBlame(
   cwd: string,
   file: string,
-  options: { contents?: string; signal?: AbortSignal } = {},
+  options: { rev?: string; contents?: string; signal?: AbortSignal } = {},
 ): Promise<BlameResult> {
-  const { contents, signal } = options;
-  const args = ['blame', '--line-porcelain', ...(contents === undefined ? [] : ['--contents', '-']), '--', file];
+  const { rev, contents, signal } = options;
+  const args = ['blame', '--line-porcelain', ...(contents === undefined ? [] : ['--contents', '-']), ...(rev ? [rev] : []), '--', file];
   const stdout = await runGit(cwd, args, { input: contents, signal });
   return { lines: parseLinePorcelain(stdout.toString('utf8')), file };
 }

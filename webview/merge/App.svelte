@@ -2,7 +2,7 @@
   import { flushSync, onMount, tick, untrack } from "svelte";
   import { highlightCode, tokenize } from "$shared/syntaxHighlight";
   import { postMessage } from "$shared/vscodeApi";
-  import type { ConflictHunk, ExtensionToMergeMessage } from "$shared/protocol";
+  import type { ConflictHunk, ExtensionToMergeMessage, MergeBlame, MergeSide } from "$shared/protocol";
   import {
     applyNonConflictingForSide,
     hasNonConflictingForSide,
@@ -11,6 +11,7 @@
     type NonConflictingSide,
   } from "$mergeResolveUtil";
   import { changedPart, deleteTarget, isBefore, replaceText, textBetween, type DeleteUnit, type Point } from "./resultText";
+  import BlameHover, { type Hovered } from "./BlameHover.svelte";
   import MergeToolbar from "./MergeToolbar.svelte";
   import { LineMap, anchorOffset, scrollTopFor } from "../shared/scrollSync";
 
@@ -137,6 +138,116 @@
   let isShifted = $state({ center: false, right: false });
   let viewportHeight = $state(0);
   let activeMarkerHunkId = $state<number | null>(null);
+
+  let blameOn = $state<Record<MergeSide, boolean>>({ left: false, right: false });
+  let blames = $state.raw<Record<MergeSide, MergeBlame | null>>({ left: null, right: null });
+  let blameMenu = $state<{ side: MergeSide; x: number; y: number } | null>(null);
+  let blameHover = $state.raw<Hovered | null>(null);
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let blameDefaultUsed = false;
+
+  const WIDTHS_KEY = "jetgit_merge_blame_widths";
+  /** In pixels. 0 follows the settings. */
+  let blameWidths = $state<Record<MergeSide, number>>(savedWidths());
+  let resizing = $state<MergeSide | null>(null);
+
+  function savedWidths(): Record<MergeSide, number> {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WIDTHS_KEY) || "{}");
+      return { left: Number(saved.left) || 0, right: Number(saved.right) || 0 };
+    } catch {
+      return { left: 0, right: 0 };
+    }
+  }
+
+  function setBlameWidth(side: MergeSide, width: number, save: boolean) {
+    blameWidths[side] = width;
+    if (!save) return;
+    try {
+      localStorage.setItem(WIDTHS_KEY, JSON.stringify(blameWidths));
+    } catch {}
+  }
+
+  function blameWidth(side: MergeSide): string {
+    const blame = blames[side];
+    if (!blame) return "0px";
+    return blameWidths[side] ? `${blameWidths[side]}px` : `${blame.nameLength + 12}ch`;
+  }
+
+  function startResize(side: MergeSide, e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    const pane = grip.closest<HTMLElement>(".editor-pane")!;
+    const from = pane.querySelector(".blame-cell")?.getBoundingClientRect().width;
+    if (!from) return;
+    // The date stays visible, with the space of one character on both sides
+    const date = pane.querySelector(".blame-date")?.getBoundingClientRect().width ?? 0;
+    const min = Math.max(40, (date * 10) / 8);
+    const max = pane.clientWidth - 44 - 80;
+    // The left pane has the column at its right edge, so it grows the other way
+    const direction = side === "left" ? -1 : 1;
+    const startX = e.clientX;
+    let width = 0;
+    grip.setPointerCapture(e.pointerId);
+    resizing = side;
+    const move = (ev: PointerEvent) => {
+      if (ev.clientX === startX && !width) return;
+      width = Math.round(Math.max(min, Math.min(from + direction * (ev.clientX - startX), max)));
+      setBlameWidth(side, width, false);
+    };
+    const end = () => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("lostpointercapture", end);
+      resizing = null;
+      if (width) setBlameWidth(side, width, true);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("lostpointercapture", end);
+  }
+
+  function setBlame(side: MergeSide, on: boolean) {
+    blameOn[side] = on;
+    if (on) postMessage({ type: "showBlame", payload: { filePath, side } });
+    else blames = { ...blames, [side]: null };
+  }
+
+  /** Shows the commit after a short rest on its cell, like the editor. */
+  function hoverBlame(commit: Hovered["commit"], e: PointerEvent) {
+    const cell = e.currentTarget as HTMLElement;
+    clearTimeout(hoverTimer);
+    if (e.buttons || blameMenu) return;
+    hoverTimer = setTimeout(() => {
+      if (cell.isConnected) blameHover = { commit, cell: cell.getBoundingClientRect() };
+    }, 300);
+  }
+
+  /** Leaves time to move the mouse onto the popup. */
+  function leaveBlame() {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(hideBlameHover, 200);
+  }
+
+  function hideBlameHover() {
+    clearTimeout(hoverTimer);
+    blameHover = null;
+  }
+
+  function showCommit(hash: string) {
+    hideBlameHover();
+    postMessage({ type: "showCommit", payload: hash });
+  }
+
+  function openBlameMenu(side: MergeSide, e: MouseEvent) {
+    e.preventDefault();
+    hideBlameHover();
+    if (!blameOn[side]) postMessage({ type: "prepareBlame", payload: { filePath, side } });
+    blameMenu = {
+      side,
+      x: Math.min(e.clientX, window.innerWidth - 170),
+      y: Math.min(e.clientY, window.innerHeight - 40),
+    };
+  }
 
   let remainingConflicts = $derived(
     conflictBlocks.filter((b) => !b.resolved && b.changeKind === "conflict").length
@@ -970,6 +1081,7 @@
   }
 
   function readPositions() {
+    if (blameHover || hoverTimer) hideBlameHover();
     sLeft = leftEditor?.scrollTop || 0;
     sCenter = centerEditor?.scrollTop || 0;
     sRight = rightEditor?.scrollTop || 0;
@@ -1028,7 +1140,8 @@
   }
 
   /**
-   * The chunks off the screen are hidden from the accessibility tree, which many Mac apps (window managers, input
+   * Only the chunks near the screen have their blame cells and the width of them: with all, showing and resizing
+   * would lag. Those off the screen are also hidden from the accessibility tree, which many Mac apps (window managers, input
    * methods) turn on: Chromium goes through all of it on each frame of scrolling.
    */
   const chunkAt = (y: number) => Math.floor(y / (CHUNK * LINE_HEIGHT));
@@ -1038,6 +1151,7 @@
   let rightChunk = $derived(chunkAt(sRight));
   let chunksOnScreen = $derived(chunkAt(viewportHeight) + 1);
   const isOnScreen = (chunk: number, first: number) => chunk >= first && chunk <= first + chunksOnScreen;
+  const isNear = (chunk: number, first: number) => chunk >= first - 1 && chunk <= first + chunksOnScreen + 1;
   let leftWidth = $derived(widthOf(leftLines));
   let centerWidth = $derived(widthOf(centerLines));
   let rightWidth = $derived(widthOf(rightLines));
@@ -1074,6 +1188,11 @@
         composing = null;
         centerLines = [];
         rebuildLines();
+        blames = { left: null, right: null };
+        blameMenu = null;
+        if (!blameDefaultUsed && data.showBlame) blameOn = { left: true, right: true };
+        blameDefaultUsed = true;
+        for (const side of ["left", "right"] as const) if (blameOn[side]) setBlame(side, true);
         const firstUnresolved = conflictBlocks.findIndex((b) => !b.resolved);
         if (firstUnresolved !== -1) {
           currentConflictIndex = firstUnresolved;
@@ -1082,6 +1201,13 @@
             tick().then(() => scrollToBlock(target));
           }
         }
+      } else if (msg.type === "settingsUpdate") {
+        for (const side of ["left", "right"] as const) if (blameOn[side]) setBlame(side, true);
+      } else if (msg.type === "mergeBlame") {
+        const { side, blame } = msg.payload;
+        if (msg.payload.filePath !== filePath || !blameOn[side]) return;
+        blames = { ...blames, [side]: blame };
+        if (!blame) blameOn[side] = false;
       } else if (msg.type === "themeTokens") {
         const tokens = msg.payload;
         if (tokens) {
@@ -1122,7 +1248,11 @@
         handleApply();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        if (activeMarkerHunkId !== null) {
+        if (blameHover) {
+          hideBlameHover();
+        } else if (blameMenu) {
+          blameMenu = null;
+        } else if (activeMarkerHunkId !== null) {
           activeMarkerHunkId = null;
         } else {
           handleCancel();
@@ -1134,6 +1264,8 @@
       isAppendMode = Boolean(e.ctrlKey || e.metaKey || e.altKey);
     };
     const handleWindowBlur = () => {
+      hideBlameHover();
+      blameMenu = null;
       isAppendMode = false;
     };
 
@@ -1155,12 +1287,45 @@
       window.removeEventListener("keyup", updateModifierState);
       window.removeEventListener("blur", handleWindowBlur);
       cancelAnimationFrame(animation);
+      clearTimeout(hoverTimer);
       resize.disconnect();
     };
   });
 </script>
 
-<div class="merge-editor-container" onclick={() => { activeMarkerHunkId = null; }}>
+{#snippet blameCell(blame: MergeBlame, lineNo: number)}
+  {@const commit = blame.commits[blame.rows[lineNo - 1]]}
+  <div class="blame-cell" aria-hidden="true" style:--blame={commit?.background}>
+    {#if commit}
+      <button
+        type="button"
+        tabindex="-1"
+        onpointerenter={(e) => hoverBlame(commit, e)}
+        onpointerleave={leaveBlame}
+        onclick={() => showCommit(commit.hash)}
+      >
+        <span class="blame-date">{commit.date}</span>
+        <span class="blame-name" class:cut-left={blame.ellipsis === "left"}><bdi>{commit.author}</bdi></span>
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet blameGrip(side: MergeSide)}
+  {#if blames[side]}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="blame-grip"
+      style:--height={`${viewportHeight}px`}
+      style:--blame-width={blameWidth(side)}
+      title="Drag to resize, double-click to reset"
+      onpointerdown={(e) => startResize(side, e)}
+      ondblclick={() => setBlameWidth(side, 0, true)}
+    ></div>
+  {/if}
+{/snippet}
+
+<div class="merge-editor-container" onclick={() => { activeMarkerHunkId = null; blameMenu = null; }}>
   <!-- Top Toolbar -->
   <MergeToolbar
     {filePath}
@@ -1196,17 +1361,24 @@
     <!-- Left Editor (Yours) -->
     <div
       class="editor-pane left-editor"
+      class:resizing={resizing === "left"}
       bind:this={leftEditor}
       onscroll={() => leftEditor && handleScroll(leftEditor)}
       onwheel={(e) => leftEditor && handleWheel(leftEditor, e)}
+      oncontextmenu={(e) => openBlameMenu("left", e)}
     >
-      <div class="lines-container" style:min-width={`max(100%, ${leftWidth})`}>
+      <div class="lines-container" style:min-width={`max(100%, calc(${leftWidth} + ${blameWidth("left")}))`}>
+        {@render blameGrip("left")}
         {#each chunksOf(leftLines) as chunk, i (i)}
-          <div class="chunk" aria-hidden={isOnScreen(i, leftChunk) ? undefined : "true"} style:--lines={chunk.length}>
+          {@const blame = isNear(i, leftChunk) ? blames.left : null}
+          <div class="chunk" aria-hidden={isOnScreen(i, leftChunk) ? undefined : "true"} style:--lines={chunk.length} style:--blame-width={blame ? blameWidth("left") : undefined}>
             {#each chunk as line (line.id)}
               <div class={`editor-line ${line.extraClass}`.trim()}>
                 <div class="line-content">{@html line.html ?? highlightCode(line.text)}</div>
-                <div class="gutter-num" aria-hidden="true">{line.lineNo}</div>
+                <div class="left-side">
+                  <div class="gutter-num" aria-hidden="true">{line.lineNo}</div>
+                  {#if blame}{@render blameCell(blame, line.lineNo)}{/if}
+                </div>
               </div>
             {/each}
           </div>
@@ -1415,16 +1587,21 @@
     <div
       class="editor-pane right-editor"
       class:shifted={isShifted.right}
+      class:resizing={resizing === "right"}
       bind:this={rightEditor}
       onscroll={() => rightEditor && handleScroll(rightEditor)}
       onwheel={(e) => rightEditor && handleWheel(rightEditor, e)}
+      oncontextmenu={(e) => openBlameMenu("right", e)}
     >
-      <div class="lines-container" style:min-width={`max(100%, ${rightWidth})`}>
+      <div class="lines-container" style:min-width={`max(100%, calc(${rightWidth} + ${blameWidth("right")}))`}>
+        {@render blameGrip("right")}
         {#each chunksOf(rightLines) as chunk, i (i)}
-          <div class="chunk" aria-hidden={isOnScreen(i, rightChunk) ? undefined : "true"} style:--lines={chunk.length}>
+          {@const blame = isNear(i, rightChunk) ? blames.right : null}
+          <div class="chunk" aria-hidden={isOnScreen(i, rightChunk) ? undefined : "true"} style:--lines={chunk.length} style:--blame-width={blame ? blameWidth("right") : undefined}>
             {#each chunk as line (line.id)}
               <div class={`editor-line ${line.extraClass}`.trim()}>
                 <div class="gutter-num" aria-hidden="true">{line.lineNo}</div>
+                {#if blame}{@render blameCell(blame, line.lineNo)}{/if}
                 <div class="line-content">{@html line.html ?? highlightCode(line.text)}</div>
               </div>
             {/each}
@@ -1433,6 +1610,23 @@
       </div>
     </div>
   </div>
+  {#if blameHover}
+    <BlameHover
+      hovered={blameHover}
+      onShowCommit={showCommit}
+      onEnter={() => clearTimeout(hoverTimer)}
+      onLeave={leaveBlame}
+    />
+  {/if}
+  {#if blameMenu}
+    <div class="blame-menu" role="menu" style={`left: ${blameMenu.x}px; top: ${blameMenu.y}px;`}>
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => blameMenu && setBlame(blameMenu.side, !blameOn[blameMenu.side])}
+      >{blameOn[blameMenu.side] ? "Hide Git Blame" : "Show Git Blame"}</button>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -1588,13 +1782,121 @@
   }
   /* Each sticky element is a layer of its own, which makes scrolling slower */
   .center-editor:not(.shifted) .editor-line::before,
-  .right-editor:not(.shifted) .gutter-num {
+  .right-editor:not(.shifted) .gutter-num,
+  .right-editor:not(.shifted) .blame-cell {
     position: static;
   }
-  /* The left pane is mirrored, like in IntelliJ */
-  .left-editor .gutter-num {
-    left: auto;
+  /* A length, so that `ch` means the same to the smaller line numbers as to the column */
+  @property --blame-width {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+  }
+  /* The left pane is mirrored, like in IntelliJ: code, line numbers, blame */
+  .left-side {
+    display: flex;
+    position: sticky;
     right: 0;
+    z-index: 2;
+  }
+  .left-editor .gutter-num {
+    position: static;
+  }
+  .blame-cell {
+    flex: none;
+    width: var(--blame-width);
+    height: 20px;
+    margin-right: 1ch;
+    color: var(--vscode-editorLineNumber-activeForeground, var(--vscode-editor-foreground));
+    /* The code scrolls under the column */
+    background: linear-gradient(var(--blame, transparent), var(--blame, transparent)),
+      var(--vscode-editor-background, #1e1f22);
+    position: sticky;
+    left: 44px;
+    z-index: 2;
+    cursor: default;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+  }
+  .left-editor .blame-cell {
+    position: static;
+    margin-right: 0;
+  }
+  .blame-cell button {
+    display: flex;
+    gap: 2ch;
+    width: 100%;
+    height: 100%;
+    padding: 0 1ch;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    line-height: 20px;
+    white-space: pre;
+    text-align: left;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .blame-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .blame-name.cut-left {
+    direction: rtl; /* also lines the names up on the right */
+    text-align: right;
+  }
+  .blame-grip {
+    position: sticky;
+    top: 0;
+    left: calc(40px + var(--blame-width));
+    z-index: 3;
+    flex: none;
+    width: 8px;
+    height: var(--height);
+    /* Takes no room, so the lines stay where they are */
+    margin-bottom: calc(-1 * var(--height));
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .left-editor .blame-grip {
+    left: auto;
+    right: calc(var(--blame-width) - 4px);
+    align-self: flex-end;
+  }
+  .blame-grip:hover,
+  .editor-pane.resizing .blame-grip {
+    background: linear-gradient(var(--vscode-sash-hoverBorder, #3574f0), var(--vscode-sash-hoverBorder, #3574f0))
+      center / 2px 100% no-repeat;
+  }
+  .blame-menu {
+    position: fixed;
+    z-index: 100;
+    padding: 4px;
+    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
+    border-radius: 6px;
+    background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  }
+  .blame-menu button {
+    display: block;
+    width: 150px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--vscode-menu-foreground, var(--vscode-foreground));
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .blame-menu button:hover,
+  .blame-menu button:focus-visible {
+    background: var(--vscode-menu-selectionBackground);
+    color: var(--vscode-menu-selectionForeground);
+    outline: none;
   }
   .line-content {
     flex: 1;

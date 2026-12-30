@@ -25,6 +25,37 @@ export function conflictStages(cwd: string): { yours: 2 | 3; theirs: 2 | 3 } {
   return operationInProgress(cwd) === 'rebase' ? { yours: 3, theirs: 2 } : { yours: 2, theirs: 3 };
 }
 
+/**
+ * The commit that one side of a conflict comes from, and the name of the file there.
+ * Undefined when no commit has that content, as after a squash merge.
+ */
+export async function conflictSource(
+  ctx: Pick<GitExecContext, 'exec'>,
+  filePath: string,
+  stage: 2 | 3,
+): Promise<{ rev: string; path: string } | undefined> {
+  const read = (...args: string[]) => ctx.exec(args).then(out => out.trim(), () => '');
+  const blob = await read('rev-parse', '--verify', '-q', `:${stage}:${filePath}`);
+  if (!blob) return undefined;
+  const revs = stage === 2
+    ? ['HEAD']
+    : ['MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD^', 'stash@{0}'];
+  const commits: string[] = [];
+  for (const name of revs) {
+    const rev = await read('rev-parse', '--verify', '-q', `${name}^{commit}`);
+    if (!rev) continue;
+    if (await read('rev-parse', '--verify', '-q', `${rev}:${filePath}`) === blob) return { rev, path: filePath };
+    commits.push(rev);
+  }
+  // The other side may have the file under its old name
+  for (const rev of commits) {
+    const files = await read('ls-tree', '-r', '-z', '--full-tree', rev);
+    const entry = files.split('\0').find(e => e.split(/\s/, 3)[2] === blob);
+    if (entry) return { rev, path: entry.slice(entry.indexOf('\t') + 1) };
+  }
+  return undefined;
+}
+
 export async function getConflictInfo(ctx: GitExecContext): Promise<ConflictInfo> {
   const gitDir = gitDirOf(ctx.cwd);
   const operation = operationInProgress(ctx.cwd);

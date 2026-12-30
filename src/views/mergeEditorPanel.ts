@@ -4,10 +4,12 @@ import * as fs from 'fs';
 import { GitService } from '../git/gitService';
 import { ConflictsDialogPanel } from './conflictsDialogPanel';
 import { getThemeTokens, getNonce } from '../utils/themeTokens';
-import { MergeToExtensionMessage, ExtensionToMergeMessage } from '../shared/protocol';
+import { MergeToExtensionMessage, MergeBlame, MergeSide } from '../shared/protocol';
 import { computeThreeWayHunks, parseConflictHunksFromText } from '../shared/mergeResolveUtil';
 import { getJetGitSettings } from '../utils/settings';
-import { conflictStages } from '../git/operations/conflictOperations';
+import { conflictSource, conflictStages } from '../git/operations/conflictOperations';
+import { getBlame, type BlameLine } from '../git/blameParser';
+import { blameTable } from '../providers/blameColumn';
 import { encodeText, encodingOf, type TextEncoding } from '../git/gitParsers';
 
 export class MergeEditorPanel {
@@ -19,6 +21,9 @@ export class MergeEditorPanel {
   private currentFilePath = '';
   /** How the file being merged is stored, to write the result back the same way. */
   private fileFormat: { encoding: TextEncoding; eol: string } = { encoding: 'utf8', eol: '\n' };
+
+  /** The blame of the open file, kept so that git runs once for each side. */
+  private blames = new Map<string, Promise<BlameLine[] | null>>();
 
   private constructor(
     panel: vscode.WebviewPanel,
@@ -88,6 +93,7 @@ export class MergeEditorPanel {
   }
 
   private async loadConflictData(filePath: string): Promise<void> {
+    this.blames.clear();
     try {
       const fullPath = path.join(this.gitService.getCwd(), filePath);
       const diskBytes = fs.existsSync(fullPath) ? fs.readFileSync(fullPath) : Buffer.alloc(0);
@@ -126,11 +132,31 @@ export class MergeEditorPanel {
           baseContent,
           yoursContent,
           theirsContent,
+          showBlame: getJetGitSettings().blame.enabled,
         },
       });
     } catch (err: any) {
       vscode.window.showErrorMessage(`Failed to load merge conflict data: ${err.message || err}`);
     }
+  }
+
+  private blameLines(filePath: string, side: MergeSide): Promise<BlameLine[] | null> {
+    const key = `${side}:${filePath}`;
+    let lines = this.blames.get(key);
+    if (!lines) {
+      const cwd = this.gitService.getCwd();
+      lines = conflictSource(this.gitService, filePath, conflictStages(cwd)[side === 'left' ? 'yours' : 'theirs'])
+        .then(source => source ? getBlame(cwd, source.path, { rev: source.rev }).then(b => b.lines) : null);
+      this.blames.set(key, lines);
+      lines.catch(() => this.blames.delete(key));
+    }
+    return lines;
+  }
+
+  private async loadBlame(filePath: string, side: MergeSide): Promise<MergeBlame | null> {
+    const lines = await this.blameLines(filePath, side);
+    if (!lines) return null;
+    return blameTable(lines, getJetGitSettings().blame);
   }
 
   private sendSettings(): void {
@@ -168,6 +194,21 @@ export class MergeEditorPanel {
         } catch (err: any) {
           vscode.window.showErrorMessage(`Failed to apply merge: ${err?.message || err}`);
         }
+        break;
+      }
+      case 'showBlame': {
+        const { filePath, side } = msg.payload;
+        const blame = await this.loadBlame(filePath, side).catch(() => null);
+        if (!blame) vscode.window.showInformationMessage(`Git has no blame for this side of '${path.basename(filePath)}'.`);
+        this.panel.webview.postMessage({ type: 'mergeBlame', payload: { filePath, side, blame } });
+        break;
+      }
+      case 'prepareBlame': {
+        this.blameLines(msg.payload.filePath, msg.payload.side).catch(() => {});
+        break;
+      }
+      case 'showCommit': {
+        await vscode.commands.executeCommand('jetgit.showCommitInLog', msg.payload);
         break;
       }
       case 'cancelMerge': {

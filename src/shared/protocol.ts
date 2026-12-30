@@ -388,14 +388,33 @@ export interface LoadMergeDataPayload {
   baseContent: string;
   yoursContent: string;
   theirsContent: string;
+  /** Whether both sides start with their blame column. */
+  showBlame: boolean;
 }
 
 export type ExtensionToMergeMessage =
   | { type: 'loadMergeData'; payload: LoadMergeDataPayload }
-  | { type: 'themeTokens'; payload: Record<string, string> };
+  | { type: 'themeTokens'; payload: Record<string, string> }
+  | { type: 'settingsUpdate'; payload: { fontSize: number } }
+  | { type: 'mergeBlame'; payload: { filePath: string; side: MergeSide; blame: MergeBlame | null } };
+
+export type MergeSide = 'left' | 'right';
+
+export interface MergeBlame {
+  commits: { hash: string; date: string; author: string; background?: string; details: string }[];
+  /** Characters for the name, unless the user dragged the column to another width. */
+  nameLength: number;
+  ellipsis: 'left' | 'right';
+  /** For each line, its commit in `commits`, or -1. */
+  rows: number[];
+}
 
 export type MergeToExtensionMessage =
   | { type: 'ready' }
+  | { type: 'showBlame'; payload: { filePath: string; side: MergeSide } }
+  /** The blame may be shown soon, so git can start already. */
+  | { type: 'prepareBlame'; payload: { filePath: string; side: MergeSide } }
+  | { type: 'showCommit'; payload: string }
   | { type: 'applyMerge'; payload: { filePath: string; content: string } }
   | { type: 'cancelMerge' };
 

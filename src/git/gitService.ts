@@ -378,7 +378,20 @@ export class GitService {
       '-c', 'credential.helper=', // ignore saved ones, they are what failed
       '-c', 'credential.helper=!f() { test "$1" = get && echo "username=$JETGIT_USER" && echo "password=$JETGIT_SECRET"; }; f',
     ];
+    // Anybody can read a public repository, so fetching from it does not check the login: a wrong one
+    // would replace the one that works. A push is always checked. This only asks, it sends nothing.
+    const check = (address: string) => this.run([
+      ...useThisLogin, 'push', '--dry-run', '--no-verify', '--no-signed', '--no-follow-tags', '--recurse-submodules=no',
+      address, 'HEAD:refs/heads/jetgit-login-check',
+    ], { env, timeout: 20000 });
     try {
+      await check(loginUrl(remoteUrl)!).catch(err => {
+        const text = gitErrorText(err);
+        const problem = authProblem(text);
+        // Only allowed to read, no commit here yet, or a server without push: the fetch decides
+        if (problem === 'denied') return;
+        if (problem || err?.killed || /unable to access/i.test(text)) throw err;
+      });
       await this.run([...useThisLogin, 'fetch', remote, '--prune'], { env });
     } catch (err) {
       if (hadSecret) await this.exec(['remote', 'set-url', remote, storedUrl]);
@@ -400,7 +413,7 @@ export class GitService {
     const refusing = (await Promise.all((await this.getRemotes()).map(async name => {
       const other = loginUrl(await this.getRemoteUrl(name));
       if (!other || other === clean || httpOrigin(other) !== url.origin) return null;
-      const refused = await this.run([...useThisLogin, 'ls-remote', '--heads', other, 'HEAD'], { env, timeout: 10000 })
+      const refused = await check(other)
         .then(() => false, err => authProblem(gitErrorText(err)) === 'refused');
       return refused ? other : null;
     }))).filter((other): other is string => other !== null);

@@ -12,12 +12,14 @@ const BACKEND = path.join(execFileSync('git', ['--exec-path'], { encoding: 'utf8
 /**
  * `dev:good` may read and write, `guest:good` may only read.
  * Below /two/ another server answers, which only takes the token `second`.
+ * Below /pub/ everybody may read, as in a public repository: only a push is asked for a login.
  */
 async function serve(bare: Repo) {
   const server = http.createServer((req, res) => {
     const [user, secret] = Buffer.from((req.headers.authorization ?? '').replace('Basic ', ''), 'base64').toString().split(':');
     const two = req.url!.startsWith('/two/');
-    if (secret !== (two ? 'second' : 'good')) {
+    const open = req.url!.startsWith('/pub/') && !req.url!.includes('receive-pack');
+    if (!open && secret !== (two ? 'second' : 'good')) {
       res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end();
       return;
     }
@@ -29,7 +31,7 @@ async function serve(bare: Repo) {
     const cgi = spawn(BACKEND, {
       env: {
         ...process.env, GIT_PROJECT_ROOT: path.dirname(bare.dir), GIT_HTTP_EXPORT_ALL: '1', REMOTE_USER: user,
-        PATH_INFO: url.pathname.replace(/^\/two\//, '/'), QUERY_STRING: url.search.slice(1), REQUEST_METHOD: req.method,
+        PATH_INFO: url.pathname.replace(/^\/(two|pub)\//, '/'), QUERY_STRING: url.search.slice(1), REQUEST_METHOD: req.method,
         CONTENT_TYPE: req.headers['content-type'] ?? '', HTTP_CONTENT_ENCODING: String(req.headers['content-encoding'] ?? ''),
       },
     });
@@ -222,4 +224,54 @@ test('one login for a host stays shared when its remotes accept it', opts, async
   await run('saveGitCredentials', { remote: 'origin', authType: 'token', username: 'dev', token: 'good', remember: true });
   assert.doesNotMatch(me.read('.git/config'), /useHttpPath/i);
   await me.service.exec(['fetch', 'fork']);
+});
+
+test('a wrong login for a public repository is not taken or saved', opts, async t => {
+  const { bare, me, wv, run, logIn, store, server } = await setup(t);
+  me.git('remote', 'set-url', 'origin', server.url.replace(/(:\d+)\//, '$1/pub/'));
+  const file = store('dev', 'good');
+  const before = fs.readFileSync(file, 'utf8');
+  const tip = me.commit('new', { 'b.txt': 'b\n' });
+
+  await run('openAuthDialog');
+  await logIn('dev', 'account-password', true);
+  assert.match(wv.last('authError').error, /did not accept/);
+  assert.equal(wv.last('authSuccess'), undefined);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the working login is kept');
+  assert.equal(bare.git('for-each-ref', '--format=%(refname)').trim(), 'refs/heads/master', 'checking creates nothing');
+
+  await run('executePush', push);
+  assert.equal(bare.head('master'), tip);
+});
+
+test('a login that may only read is enough to pull', opts, async t => {
+  const { bare, me, wv, run, logIn } = await setup(t);
+  const other = new Repo();
+  other.git('pull', '-q', bare.dir, 'master');
+  const tip = other.commit('theirs', { 'b.txt': 'b\n' });
+  other.git('push', '-q', bare.dir, 'master');
+  await run('pull', 'master');
+  await logIn('guest', 'good');
+  assert.equal(wv.last('authError'), undefined);
+  assert.equal(me.head(), tip);
+});
+
+test('logging in works before the first commit and runs no hook', opts, async t => {
+  const { server } = await setup(t);
+  const me = new Repo();
+  me.git('remote', 'add', 'origin', server.url);
+  const ran = path.join(me.dir, 'hook-ran');
+  fs.mkdirSync(path.join(me.dir, '.git/hooks'), { recursive: true });
+  fs.writeFileSync(path.join(me.dir, '.git/hooks/pre-push'), `#!/bin/sh\ntouch "${ran}"\nexit 1\n`, { mode: 0o755 });
+  const wv = fakeWebview();
+  const host = { gitService: me.service, loadInitialData() {}, view: wv.view };
+  const logIn = (token: string) =>
+    ext.handleRemoteAction('saveGitCredentials', { remote: 'origin', authType: 'token', username: 'dev', token, remember: false }, host);
+  await logIn('bad');
+  assert.match(wv.last('authError').error, /did not accept/);
+  await logIn('good');
+  assert.ok(wv.last('authSuccess'));
+  me.commit('base', { 'a.txt': 'a\n' });
+  await logIn('good');
+  assert.equal(fs.existsSync(ran), false);
 });
